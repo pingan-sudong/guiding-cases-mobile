@@ -353,16 +353,54 @@ def build(allcases):
           f'最高检 {len([c for c in allcases if c["organ_short"]=="最高检"])}）')
 
 
+def existing_count():
+    """读取当前已落库的案例篇数，作为数据完整性护栏的基准"""
+    try:
+        p = os.path.join(DATA, 'cases-meta.js')
+        if not os.path.exists(p):
+            return 0
+        s = open(p, encoding='utf-8').read()
+        s = re.sub(r'^window\.CASE_META\s*=\s*', '', s.strip()).rstrip(';')
+        return len(json.loads(s))
+    except Exception:
+        return 0
+
+
 def main():
     print('=' * 50)
     print('指导性案例库 · 数据更新')
     print('=' * 50)
+    prev_total = existing_count()
     update_court_source()
     court = parse_court()
     jcy = parse_procurator()
     if not court and not jcy:
         print('[错误] 未获取到任何数据，更新中止')
         sys.exit(1)
+
+    # 数据完整性护栏：抓取数明显少于现有数据时，判定为网络异常（如境外环境访问最高检受限），
+    # 拒绝覆盖已有数据，避免把完整数据冲成残缺数据。
+    new_total = len(court) + len(jcy)
+    jcy_prev = 0
+    try:
+        jcy_prev = len([m for m in json.loads(
+            re.sub(r'^window\.CASE_META\s*=\s*', '',
+                   open(os.path.join(DATA, 'cases-meta.js'), encoding='utf-8').read().strip()).rstrip(';')
+        ) if m.get('org') == '最高检'])
+    except Exception:
+        pass
+    suspicious = False
+    if prev_total and new_total < prev_total * 0.9:
+        print(f'[护栏] 本次抓取 {new_total} 篇，少于现有 {prev_total} 篇的 90%，疑似网络受限，保留原数据')
+        suspicious = True
+    if jcy_prev >= 50 and len(jcy) < jcy_prev * 0.5:
+        print(f'[护栏] 最高检仅抓到 {len(jcy)} 篇（原有 {jcy_prev} 篇），判定抓取不完整，保留原数据')
+        suspicious = True
+    if suspicious:
+        print('[护栏] 本次不覆盖数据文件，更新中止（数据未受影响）。')
+        print('=' * 50)
+        return
+
     build(court + jcy)
     # 重建全量下载文件（封面/目录/页码）
     print('  · 重建全量下载文件（PDF/MD）…')
