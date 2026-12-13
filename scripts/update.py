@@ -20,7 +20,7 @@
     - 需要联网；抓取最高检约 60+ 批次，耗时 1-3 分钟
     - 若某批结构变化导致个别案例缺失，脚本会打印缺失编号，便于人工核对
 """
-import json, re, glob, os, sys, time, urllib.request, subprocess
+import json, re, glob, os, sys, time, hashlib, urllib.request, subprocess
 from bs4 import BeautifulSoup
 
 BASE = os.path.dirname(os.path.abspath(__file__))          # scripts/
@@ -259,6 +259,56 @@ def digest(c):
     return re.sub(r'\s+', ' ', sec.get('关键词', '')).strip()[:120]
 
 
+BASELINE_PATH = os.path.join(BASE, '_baseline', 'baseline.json')
+
+
+def case_hash(m, f, i):
+    """单条案例的内容指纹：元数据 + 全文 + 检索索引"""
+    s = json.dumps([m, f, i], ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    return hashlib.md5(s.encode()).hexdigest()
+
+
+def write_version_and_delta(meta, full, sidx, writejs):
+    """生成版本文件 version.js 与增量包 delta.js（相对出厂基准的变化）"""
+    try:
+        baseline = json.load(open(BASELINE_PATH, encoding='utf-8'))
+    except Exception:
+        baseline = {}
+    mb = {m['id']: m for m in meta}
+    added_ids, changed_ids = [], []
+    for id_ in mb:
+        h = case_hash(mb[id_], full.get(id_, {}), sidx.get(id_, ''))
+        if id_ not in baseline:
+            added_ids.append(id_)
+        elif baseline[id_] != h:
+            changed_ids.append(id_)
+    removed_ids = [id_ for id_ in baseline if id_ not in mb]
+
+    delta = {
+        'build': '',
+        'added': [{k: mb[id_].get(k) for k in ('id','org','no','label','title','kw','date','status','batch','cause','src','digest','fields')} for id_ in added_ids],
+        'full': {id_: full.get(id_, {}) for id_ in added_ids + changed_ids},
+        'index': {id_: sidx.get(id_, '') for id_ in added_ids + changed_ids},
+        'removed': removed_ids,
+    }
+    court_n = len([x for x in meta if x['org'] == '最高法'])
+    jcy_n = len([x for x in meta if x['org'] == '最高检'])
+    version = {
+        'build': '', 'total': len(meta), 'court': court_n, 'jcy': jcy_n,
+        'added': len(added_ids), 'changed': len(changed_ids),
+        'date': time.strftime('%Y-%m-%d'),
+        'firstBuild': '2026-12-11',
+    }
+    # build 号用「数据内容指纹」，任何变化都会变；无变化则与上次一致
+    payload = ''.join(case_hash(mb[id_], full.get(id_, {}), sidx.get(id_, '')) for id_ in sorted(mb))
+    fp = hashlib.md5(payload.encode()).hexdigest()[:10]
+    version['build'] = fp
+    delta['build'] = fp
+    writejs('version.js', 'CASE_VERSION', version)
+    writejs('delta.js', 'CASE_DELTA', delta)
+    print(f'  版本文件：build={fp}（新增 {len(added_ids)}，变更 {len(changed_ids)}，移除 {len(removed_ids)}）')
+
+
 def build(allcases):
     print('  · 生成 App 数据文件…')
     meta, full, sidx = [], {}, {}
@@ -285,6 +335,8 @@ def build(allcases):
     writejs('cases-meta.js', 'CASE_META', meta)
     writejs('cases-full.js', 'CASE_FULL', full)
     writejs('search-index.js', 'SEARCH_INDEX', sidx)
+    # 增量更新所需的版本文件与增量包（须在 writejs 定义后调用）
+    write_version_and_delta(meta, full, sidx, writejs)
 
     # 更新时间写入页面
     idx_path = os.path.join(ROOT, 'index.html')

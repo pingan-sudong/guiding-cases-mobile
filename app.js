@@ -17,8 +17,251 @@ function toast(msg){ var t=$('toast'); t.textContent=msg; t.classList.add('show'
 function loadFavs(){ try{return JSON.parse(localStorage.getItem('gc_favs')||'[]');}catch(e){return [];} }
 function saveFavs(){ try{localStorage.setItem('gc_favs',JSON.stringify(favs));}catch(e){} }
 
+/* ---------- 增量更新 ---------- */
+// 在线版分享地址（数据分发首选，国内直连稳定）；q 为访问凭据参数
+var ONLINE_BASE = 'https://a7d1a7ffc4bcad809.app.workbuddy.host/data/';
+var ONLINE_Q = 'sharecode=QCMERYJJSL';
+var UPDATE = {
+  // 数据分发端点：优先在线版（带 sharecode），回退 jsDelivr / GitHub raw
+  // 元素可为字符串或 {url, q}；可由 window.__UPDATE_BASE__ 覆盖（便于自托管/测试）
+  base: window.__UPDATE_BASE__ || [
+    { url: ONLINE_BASE, q: ONLINE_Q },
+    'https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases-mobile@master/data/',
+    'https://raw.githubusercontent.com/pingan-sudong/guiding-cases-mobile/master/data/'
+  ],
+  lsBuild: 'gc_build', lsDate: 'gc_date', lsDelta: 'gc_delta',
+  // 出厂基准取内嵌 version.js 的 build，避免全新用户误报"发现新数据"
+  curBuild: (window.CASE_VERSION && window.CASE_VERSION.build) || '2026-12-11',
+  pending: null
+};
+
+/* 把增量数据合并进三个全局数据容器 */
+function applyDelta(delta){
+  if(!delta || typeof delta!=='object') return false;
+  var added = delta.added||[], removed = delta.removed||[];
+  var rm = {}; removed.forEach(function(id){ rm[id]=1; });
+  // 1) 元数据：移除 + 追加/覆盖
+  META = META.filter(function(x){ return !rm[x.id]; });
+  var map = {}; META.forEach(function(x,i){ map[x.id]=i; });
+  added.forEach(function(m){
+    if(map[m.id]!==undefined) META[map[m.id]] = m;
+    else { map[m.id]=META.length; META.push(m); }
+  });
+  window.CASE_META = META;
+  // 2) 全文：懒加载可能尚未发生，缓存增量待 FULL 加载后再并入
+  var full = delta.full||{};
+  if(FULL){ Object.keys(full).forEach(function(id){ FULL[id]=full[id]; }); }
+  else { var pf=loadCachedPartial(); pf.full=Object.assign(pf.full||{},full); saveCachedPartial(pf); }
+  // 3) 检索索引同理
+  var idx = delta.index||{};
+  if(SEARCH_IDX){ Object.keys(idx).forEach(function(id){ SEARCH_IDX[id]=idx[id]; }); }
+  else { var pi=loadCachedPartial(); pi.index=Object.assign(pi.index||{},idx); saveCachedPartial(pi); }
+  return true;
+}
+
+/* FULL/SEARCH_IDX 懒加载后并入缓存的增量片段 */
+function mergePendingPartials(){
+  var p = loadCachedPartial();
+  if(FULL && p.full){ Object.keys(p.full).forEach(function(id){ FULL[id]=p.full[id]; }); delete p.full; }
+  if(SEARCH_IDX && p.index){ Object.keys(p.index).forEach(function(id){ SEARCH_IDX[id]=p.index[id]; }); delete p.index; }
+  saveCachedPartial(p);
+}
+function loadCachedPartial(){ try{return JSON.parse(localStorage.getItem('gc_partial')||'{}');}catch(e){return {};} }
+function saveCachedPartial(p){ try{localStorage.setItem('gc_partial',JSON.stringify(p));}catch(e){} }
+
+/* 应用启动时先恢复上次已下载的增量 */
+function restoreCachedDelta(){
+  try{
+    var saved = localStorage.getItem(UPDATE.lsDelta);
+    var build = localStorage.getItem(UPDATE.lsBuild);
+    var date = localStorage.getItem(UPDATE.lsDate);
+    if(saved && build){
+      applyDelta(JSON.parse(saved));
+      UPDATE.curBuild = build;
+      if(date){ window.__UPDATE_DATE__ = date; }
+    }
+  }catch(e){}
+  // 恢复已入缓存的全文/索引片段（若懒加载已完成）
+  mergePendingPartials();
+}
+
+/* APK 原生拉取回调入口：工厂函数，__apkFetchCb(id)(text) */
+var _apkCbSeq = 0, _apkCbs = {};
+window.__apkFetchCb = function(id){
+  return function(txt){ var f=_apkCbs[id]; if(f){ delete _apkCbs[id]; f(txt); } };
+};
+
+/* 带端点回退的数据加载（APK 走原生桥，网页走 XHR）；带超时兜底，避免永久挂起 */
+function fetchText(path, cb, timeout){
+  var finished=false, timer=null;
+  function finish(txt){
+    if(finished) return;
+    finished=true;
+    if(timer){ clearTimeout(timer); timer=null; }
+    cb(txt);
+  }
+  timer = setTimeout(function(){ finish(null); }, timeout || 9000);
+  var i = 0;
+  function next(){
+    if(finished) return;
+    if(i>=UPDATE.base.length){ finish(null); return; }
+    var ep = UPDATE.base[i++];
+    var url = (typeof ep==='string') ? (ep + path + '?t=' + Date.now())
+      : (ep.url + path + '?' + (ep.q ? ep.q + '&' : '') + 't=' + Date.now());
+    if(window.AndroidDownload && window.AndroidDownload.fetchUrl){
+      try{
+        var id = 'cb' + (++_apkCbSeq);
+        _apkCbs[id] = function(txt){ if(txt) finish(txt); else next(); };
+        window.AndroidDownload.fetchUrl(url, '__apkFetchCb("'+id+'")');
+        return;
+      }catch(e){}
+    }
+    var x = new XMLHttpRequest();
+    x.open('GET', url, true);
+    x.onreadystatechange = function(){
+      if(finished) return;
+      if(x.readyState===4){
+        if(x.status>=200 && x.status<400 && x.responseText) finish(x.responseText);
+        else next();
+      }
+    };
+    x.onerror = function(){ if(!finished) next(); };
+    try{ x.send(); }catch(e){ next(); }
+  }
+  next();
+}
+
+/* 检查远程版本；done(result) 回调供手动检查汇总反馈；manual=true 时不自行弹 toast */
+function checkUpdate(silent, done, manual){
+  fetchText('version.js', function(txt){
+    var result={ok:false, has:false};
+    if(!txt){
+      if(!manual && !silent) toast('检查失败，请检查网络');
+    }else{
+      try{
+        var v = JSON.parse(txt.replace(/^window\.CASE_VERSION\s*=\s*/,'').replace(/;\s*$/,''));
+        if(v.build !== UPDATE.curBuild){
+          UPDATE.pending = v;
+          showUpdateBar(v);
+          result.ok=true; result.has=true;
+        }else{
+          result.ok=true;
+          if(!manual && !silent) toast('已是最新版本（'+META.length+' 篇）');
+        }
+      }catch(e){ if(!manual && !silent) toast('版本信息解析失败'); }
+    }
+    if(done) done(result);
+  });
+}
+function showUpdateBar(v){
+  var bar=$('updBar');
+  $('updText').innerHTML = '发现新数据：<b>'+(v.total||'?')+' 篇</b>（当前 '+META.length+' 篇）'+
+    (v.added? '，新增 '+v.added+' 篇':'')+(v.date?' · '+v.date:'');
+  bar.classList.add('show');
+}
+function hideUpdateBar(){ $('updBar').classList.remove('show'); }
+function doUpdate(){
+  hideUpdateBar();
+  toast('正在下载新数据…');
+  fetchText('delta.js', function(txt){
+    if(!txt){ toast('下载失败，请重试'); return; }
+    try{
+      var delta = JSON.parse(txt.replace(/^window\.CASE_DELTA\s*=\s*/,'').replace(/;\s*$/,''));
+      applyDelta(delta);
+      // 持久化
+      try{
+        localStorage.setItem(UPDATE.lsDelta, JSON.stringify(delta));
+        localStorage.setItem(UPDATE.lsBuild, delta.build);
+        if(UPDATE.pending && UPDATE.pending.date) localStorage.setItem(UPDATE.lsDate, UPDATE.pending.date);
+      }catch(e){}
+      UPDATE.curBuild = delta.build;
+      if(UPDATE.pending && UPDATE.pending.date) window.__UPDATE_DATE__ = UPDATE.pending.date;
+      UPDATE.pending = null;
+      mergePendingPartials();
+      // 重渲染
+      $('totalCount').textContent = META.length;
+      $('updateDate').textContent = '更新于 '+(window.__UPDATE_DATE__||'');
+      $('cntAll').textContent = ' '+META.length;
+      $('cntCourt').textContent = ' '+META.filter(function(x){return x.org==='最高法';}).length;
+      $('cntJcy').textContent = ' '+META.filter(function(x){return x.org==='最高检';}).length;
+      renderFilters(); render();
+      toast('已更新至 '+META.length+' 篇');
+    }catch(e){ toast('数据解析失败：'+e.message); }
+  });
+}
+
+/* ---------- 应用自更新 ---------- */
+var APP_VER = { code: 3, name: '1.2' };  // 与 AndroidManifest / app-version.json 保持一致
+function checkAppUpdate(silent, done, manual){
+  fetchText('app-version.json', function(txt){
+    var result={ok:false, has:false};
+    if(!txt){
+      if(!manual && !silent) toast('检查失败，请检查网络');
+    }else{
+      try{
+        var v = JSON.parse(txt);
+        if(v.versionCode && v.versionCode > APP_VER.code){
+          var bar=$('appUpdBar');
+          $('appUpdText').innerHTML = '应用有新版本 <b>v'+esc(v.versionName||v.versionCode)+'</b>'+
+            (v.date?'（'+esc(v.date)+'）':'')+(v.changelog?'：'+esc(v.changelog):'');
+          bar.classList.add('show');
+          bar._info = v;
+          // APK 内：更新按钮直接下载安装；网页版：跳转到 APK 下载
+          $('appUpdDo').textContent = (window.AndroidDownload && window.AndroidDownload.updateApp) ? '更新' : '下载';
+          result.ok=true; result.has=true;
+        }else{
+          result.ok=true;
+          if(!manual && !silent) toast('应用已是最新版本 v'+APP_VER.name);
+        }
+      }catch(e){}
+    }
+    if(done) done(result);
+  });
+}
+function doAppUpdate(){
+  var bar=$('appUpdBar'), v=bar._info;
+  if(!v) return;
+  bar.classList.remove('show');
+  if(window.AndroidDownload && window.AndroidDownload.updateApp){
+    var url = v.url || v.fallbackUrl;
+    toast('正在下载新版应用…');
+    try{ window.AndroidDownload.updateApp(url); }
+    catch(e){ toast('更新失败：'+e.message); }
+  }else{
+    // 网页版：新开页面下载 APK
+    var url = v.url || v.fallbackUrl;
+    if(url) window.open(url,'_blank');
+    else toast('暂无下载地址');
+  }
+}
+
+/* 手动「检查更新」：仅检查案例数据（APP 更新由启动时独立静默检查，不在此处混用） */
+function runManualCheck(){
+  var btn=$('updCheck');
+  if(btn._checking) return;
+  btn._checking=true;
+  btn.disabled=true;
+  btn.innerHTML='<span class="mini-spin"></span>检查中…';
+  toast('正在拉取最新案例…');
+
+  function finish(r){
+    if(!btn._checking) return;
+    btn._checking=false;
+    btn.disabled=false;
+    btn.textContent='检查更新';
+    if(r && r.has) toast('发现新案例，已显示在页面上方');
+    else if(r && r.ok) toast('案例已是最新版本（'+META.length+' 篇）');
+    else toast('案例数据检查失败，请检查网络后重试');
+  }
+  // 只查案例数据，不查 APP 版本
+  checkUpdate(false, finish, true);
+  // 极端兜底：网络异常导致回调未触发时也要恢复按钮
+  setTimeout(function(){ if(btn._checking) finish(null); }, 11000);
+}
+
 /* ---------- 初始化 ---------- */
 function init(){
+  restoreCachedDelta();
   $('totalCount').textContent = META.length;
   var d = (window.__UPDATE_DATE__||'2026-12-11');
   $('updateDate').textContent = '更新于 '+d;
@@ -77,7 +320,7 @@ function ensureSearchIndex(cb){
   if(SEARCH_IDX){ cb(); return; }
   var s=document.createElement('script');
   s.src='data/search-index.js';
-  s.onload=function(){ SEARCH_IDX=window.SEARCH_INDEX||{}; cb(); };
+  s.onload=function(){ SEARCH_IDX=window.SEARCH_INDEX||{}; mergePendingPartials(); cb(); };
   s.onerror=function(){ cb(); };  // 失败则退化为元数据检索
   document.head.appendChild(s);
 }
@@ -198,7 +441,7 @@ function ensureFull(cb){
   if(FULL){ cb(); return; }
   var s=document.createElement('script');
   s.src='data/cases-full.js';
-  s.onload=function(){ FULL=window.CASE_FULL||{}; cb(); };
+  s.onload=function(){ FULL=window.CASE_FULL||{}; mergePendingPartials(); cb(); };
   s.onerror=function(){ $('dtBody').innerHTML='<div class="loading-tip">全文加载失败，请检查网络后重试</div>'; };
   document.head.appendChild(s);
 }
@@ -365,6 +608,11 @@ function downloadAll(type){
 
 /* ---------- 事件绑定 ---------- */
 function bind(){
+  $('updCheck').onclick=runManualCheck;
+  $('updDo').onclick=doUpdate;
+  $('updX').onclick=hideUpdateBar;
+  $('appUpdDo').onclick=doAppUpdate;
+  $('appUpdX').onclick=function(){ $('appUpdBar').classList.remove('show'); };
   $('batchDownload').onclick=batchDownload;
   $('searchBtn').onclick=doSearch;
   $('searchInput').onkeydown=function(ev){ if(ev.key==='Enter'){ doSearch(); } };
@@ -406,4 +654,6 @@ function doSearch(){
 }
 
 init();
+// 启动后静默检查远程数据与应用版本（延迟以免影响首屏）
+setTimeout(function(){ checkUpdate(true); checkAppUpdate(true); }, 1200);
 })();

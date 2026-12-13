@@ -165,6 +165,27 @@ header{position:sticky;top:0;z-index:50;background:linear-gradient(135deg,var(--
 .sheet .opt .tx small{color:var(--sub);font-size:11.5px}
 .sheet .cancel{width:100%;padding:12px;border:0;background:#f4f4f6;border-radius:10px;font-size:14px;color:var(--sub);margin-top:4px}
 
+/* 更新提示条 */
+.upd-bar{display:none;align-items:center;gap:9px;margin:0 12px 10px;padding:10px 12px;border-radius:10px;
+  background:linear-gradient(135deg,#fff6e0,#ffeccc);border:1px solid #f0d9a0;color:#8a5a12;font-size:12.5px}
+.upd-bar.show{display:flex}
+.upd-bar .ic{font-size:17px;flex:0 0 auto}
+.upd-bar .tx{flex:1;line-height:1.5}
+.upd-bar .tx b{color:#6d4210}
+.upd-bar .do{border:0;background:var(--gold);color:#fff;font-weight:700;font-size:12px;
+  padding:7px 12px;border-radius:7px;flex:0 0 auto;cursor:pointer}
+.upd-bar .x{border:0;background:transparent;color:#a9894f;font-size:17px;padding:0 2px;cursor:pointer}
+.upd-check{font-size:11px;color:rgba(255,255,255,.9);background:transparent;border:0;
+  padding:4px 6px;cursor:pointer;text-decoration:underline;display:flex;align-items:center;
+  justify-content:center;gap:4px;margin:2px 0 0 auto;white-space:nowrap}
+.upd-check:disabled{opacity:.85;cursor:default;text-decoration:none}
+.upd-check .mini-spin{display:inline-block;width:11px;height:11px;flex:0 0 auto;
+  border:1.5px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;
+  animation:sp .6s linear infinite}
+.upd-bar.appupd{background:linear-gradient(135deg,#eef4ff,#e0ecff);border-color:#b9d2f0;color:#28528a}
+.upd-bar.appupd .tx b{color:#1b3f73}
+.upd-bar.appupd .do{background:#3a6fb0}
+
 /* toast */
 .toast{position:fixed;left:50%;bottom:calc(30px + var(--safe-b));transform:translateX(-50%);
   background:rgba(30,30,30,.92);color:#fff;padding:10px 20px;border-radius:20px;font-size:13px;
@@ -181,7 +202,21 @@ header{position:sticky;top:0;z-index:50;background:linear-gradient(135deg,var(--
       <span class="emblem">法</span>
       <span>指导性案例库<small>GUIDING CASES</small></span>
     </div>
-    <div class="hd-stat">共收录 <b id="totalCount">—</b> 篇<br><span id="updateDate"></span></div>
+    <div class="hd-stat">共收录 <b id="totalCount">—</b> 篇<br><span id="updateDate"></span>
+      <button class="upd-check" id="updCheck">检查更新</button>
+    </div>
+  </div>
+  <div class="upd-bar" id="updBar">
+    <span class="ic">🆕</span>
+    <span class="tx" id="updText">发现新版本案例数据</span>
+    <button class="do" id="updDo">立即更新</button>
+    <button class="x" id="updX">×</button>
+  </div>
+  <div class="upd-bar appupd" id="appUpdBar">
+    <span class="ic">⬆️</span>
+    <span class="tx" id="appUpdText">应用有新版本</span>
+    <button class="do" id="appUpdDo">更新</button>
+    <button class="x" id="appUpdX">×</button>
   </div>
   <div class="batch-bar">
     <button id="batchDownload"><span>⬇</span> 一键下载全部案例（PDF / MD · 含封面页码）</button>
@@ -232,8 +267,9 @@ header{position:sticky;top:0;z-index:50;background:linear-gradient(135deg,var(--
 
 <div class="toast" id="toast"></div>
 
-<script>window.__UPDATE_DATE__='2026-12-11';</script>
+<script>window.__UPDATE_DATE__='2026-12-13';</script>
 <script src="data/cases-meta.js"></script>
+<script src="data/version.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
