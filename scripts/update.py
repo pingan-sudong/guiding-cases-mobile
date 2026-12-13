@@ -366,11 +366,25 @@ def existing_count():
         return 0
 
 
+def current_build():
+    """读取当前 version.js 的 build 标识"""
+    try:
+        p = os.path.join(DATA, 'version.js')
+        if not os.path.exists(p):
+            return ''
+        s = open(p, encoding='utf-8').read()
+        s = re.sub(r'^window\.CASE_VERSION\s*=\s*', '', s.strip()).rstrip(';')
+        return json.loads(s).get('build', '')
+    except Exception:
+        return ''
+
+
 def main():
     print('=' * 50)
     print('指导性案例库 · 数据更新')
     print('=' * 50)
     prev_total = existing_count()
+    prev_build = current_build()
     update_court_source()
     court = parse_court()
     jcy = parse_procurator()
@@ -398,6 +412,10 @@ def main():
         suspicious = True
     if suspicious:
         print('[护栏] 本次不覆盖数据文件，更新中止（数据未受影响）。')
+        print('RESULT_JSON=' + json.dumps({
+            'updated': False, 'reason': 'guard_blocked', 'total': prev_total,
+            'court': len(court), 'jcy': len(jcy), 'prev_total': prev_total
+        }, ensure_ascii=False))
         print('=' * 50)
         return
 
@@ -410,8 +428,16 @@ def main():
         export_all.build_pdf()
     except Exception as e:
         print(f'  [警告] 全量文件生成失败（不影响 App 数据）: {e}')
+    new_build = current_build()
+    new_total = existing_count()
+    changed = (new_build != prev_build)
     print('=' * 50)
-    print('更新完成！刷新 App 即可看到最新数据。')
+    print(f'更新完成：{prev_total} → {new_total} 篇' + ('（数据有变化）' if changed else '（数据无变化）'))
+    # 供定时任务解析的结构化结果
+    print('RESULT_JSON=' + json.dumps({
+        'updated': changed, 'total': new_total, 'prev_total': prev_total,
+        'court': len(court), 'jcy': len(jcy), 'build': new_build
+    }, ensure_ascii=False))
     print('=' * 50)
 
 

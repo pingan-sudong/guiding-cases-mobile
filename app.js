@@ -35,9 +35,22 @@ var UPDATE = {
   pending: null
 };
 
+/* 残缺数据护栏：一次增量若会令篇数锐减，视为被污染（如境外抓取残缺），拒绝应用 */
+function safeDelta(delta){
+  if(!delta || typeof delta!=='object') return false;
+  var cur = META.length;
+  var rm = (delta.removed||[]).length;
+  var add = (delta.added||[]).length;
+  if(cur>0 && (rm > cur*0.2 || (cur + add - rm) < cur*0.9)) return false;
+  return true;
+}
+function clearBadCache(){
+  try{ localStorage.removeItem(UPDATE.lsDelta); localStorage.removeItem(UPDATE.lsBuild); localStorage.removeItem(UPDATE.lsDate); }catch(e){}
+}
+
 /* 把增量数据合并进三个全局数据容器 */
 function applyDelta(delta){
-  if(!delta || typeof delta!=='object') return false;
+  if(!safeDelta(delta)) return false;
   var added = delta.added||[], removed = delta.removed||[];
   var rm = {}; removed.forEach(function(id){ rm[id]=1; });
   // 1) 元数据：移除 + 追加/覆盖
@@ -76,11 +89,15 @@ function restoreCachedDelta(){
     var build = localStorage.getItem(UPDATE.lsBuild);
     var date = localStorage.getItem(UPDATE.lsDate);
     if(saved && build){
-      applyDelta(JSON.parse(saved));
-      UPDATE.curBuild = build;
-      if(date){ window.__UPDATE_DATE__ = date; }
+      var delta = JSON.parse(saved);
+      if(applyDelta(delta)){
+        UPDATE.curBuild = build;
+        if(date){ window.__UPDATE_DATE__ = date; }
+      }else{
+        clearBadCache();  // 坏缓存：丢弃，回退到随包附带的完整数据
+      }
     }
-  }catch(e){}
+  }catch(e){ clearBadCache(); }
   // 恢复已入缓存的全文/索引片段（若懒加载已完成）
   mergePendingPartials();
 }
@@ -167,7 +184,7 @@ function doUpdate(){
     if(!txt){ toast('下载失败，请重试'); return; }
     try{
       var delta = JSON.parse(txt.replace(/^window\.CASE_DELTA\s*=\s*/,'').replace(/;\s*$/,''));
-      applyDelta(delta);
+      if(!applyDelta(delta)){ toast('数据异常，已保留现有完整案例'); return; }
       // 持久化
       try{
         localStorage.setItem(UPDATE.lsDelta, JSON.stringify(delta));
@@ -191,7 +208,7 @@ function doUpdate(){
 }
 
 /* ---------- 应用自更新 ---------- */
-var APP_VER = { code: 3, name: '1.2' };  // 与 AndroidManifest / app-version.json 保持一致
+var APP_VER = { code: 4, name: '1.3' };  // 与 AndroidManifest / app-version.json 保持一致
 function checkAppUpdate(silent, done, manual){
   fetchText('app-version.json', function(txt){
     var result={ok:false, has:false};
@@ -261,6 +278,23 @@ function runManualCheck(){
 
 /* ---------- 初始化 ---------- */
 function init(){
+  // 兜底：若 cases-meta.js 因网络超时未加载（META 为空），从备用端点补齐后再初始化
+  if(!META.length){
+    $('list').innerHTML='<div class="loading-tip"><span class="spin"></span>正在加载案例数据…</div>';
+    fetchText('cases-meta.js', function(txt){
+      var arr=null;
+      if(txt){ try{ arr=JSON.parse(txt.replace(/^window\.CASE_META\s*=\s*/,'').replace(/;\s*$/,'')); }catch(e){} }
+      if(arr && arr.length){
+        window.CASE_META=arr; META=arr; init(); return;
+      }
+      $('totalCount').textContent='—';
+      $('list').innerHTML='<div class="empty"><div class="big">⚠</div><p>案例数据加载失败</p>'+
+        '<p style="font-size:12px">请检查网络后重试</p>'+
+        '<button id="retryLoad" style="margin-top:12px;padding:10px 24px;background:var(--red,#b8912f);color:#fff;border:0;border-radius:8px;font-size:14px">重新加载</button></div>';
+      var rb=$('retryLoad'); if(rb) rb.onclick=function(){ location.reload(); };
+    }, 12000);
+    return;
+  }
   restoreCachedDelta();
   $('totalCount').textContent = META.length;
   var d = (window.__UPDATE_DATE__||'2026-12-11');
