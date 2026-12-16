@@ -192,6 +192,47 @@ header{position:sticky;top:0;z-index:50;background:linear-gradient(135deg,var(--
   z-index:300;opacity:0;pointer-events:none;transition:.25s;white-space:nowrap}
 .toast.show{opacity:1}
 .hidden{display:none!important}
+
+/* ============ 电脑端适配（宽屏，纯样式，不影响手机端） ============ */
+@media (min-width:900px){
+  body{font-size:16px}
+  /* 主要区块统一限宽居中，页面背景仍通栏 */
+  .hd-top,.batch-bar,.search-wrap,.tabs,.upd-bar,
+  .filterbar,.info-bar,.list,.pager{max-width:1000px;margin-left:auto;margin-right:auto}
+  .upd-bar{margin-bottom:10px}
+  /* 顶部更舒展 */
+  .hd-top{padding-top:18px;padding-bottom:12px}
+  .brand{font-size:20px}
+  .brand .emblem{width:32px;height:32px;font-size:15px}
+  .brand small{font-size:11px}
+  /* 搜索框 */
+  .search-box input{font-size:16px;padding:13px 10px}
+  .search-box .go{font-size:15px;padding:10px 22px}
+  /* 筛选条：居中换行，不再横向滚动 */
+  .filterbar{padding-top:16px;padding-bottom:8px;justify-content:center;flex-wrap:wrap;overflow:visible}
+  .chip{font-size:13.5px;padding:7px 16px}
+  .info-bar{padding-top:12px;font-size:13px}
+  /* 卡片：更宽松、字号更大、悬浮反馈 */
+  .list{padding-top:14px}
+  .card{padding:18px 22px;margin-bottom:14px}
+  .card:hover{transform:translateY(-2px);box-shadow:0 6px 22px rgba(90,30,30,.13)}
+  .card h3{font-size:18px}
+  .card .digest{font-size:15px}
+  .card .meta{font-size:12.5px}
+  .card .no-badge{font-size:12.5px}
+  /* 分页 */
+  .pager{padding-top:14px;padding-bottom:30px}
+  /* 详情页：更宽更舒适 */
+  .dt-body{max-width:1000px;padding-left:24px;padding-right:24px}
+  .dt-title{font-size:26px}
+  .dt-sec h4{font-size:17px}
+  .dt-sec .txt{font-size:16px;line-height:2}
+  .dt-kw{font-size:14.5px}
+  /* 下载面板改为居中弹窗 */
+  .sheet-mask{align-items:center;justify-content:center}
+  .sheet{width:420px;border-radius:16px;padding:24px}
+  .toast{font-size:14px;bottom:40px}
+}
 </style>
 </head>
 <body>
