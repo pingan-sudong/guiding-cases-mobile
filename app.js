@@ -21,7 +21,7 @@ var S = {
   sources:META.sources||[], exports:META.exports||[],
   causes:META.causes||{}, log:META.log||[],
   tab:'all', org:'all', cause:'all', sort:'latest', page:1, pageSize:10,
-  selected:new Set(), cur:null, rfs:16, theme:'light', busy:false,
+  selected:new Set(), cur:null, rfs:LS.get('gc_rfs',16), theme:LS.get('gc_theme','light'), busy:false,
   fmt:'pdf', exportIds:[], notified:false
 };
 function esc(s){ return (s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
@@ -584,13 +584,38 @@ function switchTab(tab){
 }
 function openSettings(){ $('pageSettings').classList.add('show'); renderLog(); }
 function closeSettings(){ $('pageSettings').classList.remove('show'); }
-function downloadLog(){
-  var text='# 指导性案例库 · 试验 App 诊断日志\n\n生成时间：'+new Date().toLocaleString('zh-CN')+'\n'+
+function buildLogText(){
+  return '# 指导性案例库 · 试验 App 诊断日志\n\n生成时间：'+new Date().toLocaleString('zh-CN')+'\n'+
     '更新方式：前端直连官网 / 公开数据源（无后端中转）\n'+
     '内置官网源：'+S.sources.length+' 个，已清洗案例：'+S.articles.length+' 篇\n'+
     '自动检查：'+(S.state.auto_check?'开启':'关闭')+'，上次同步：'+(S.state.last_sync||'—')+'\n\n## 运行日志\n\n```\n'+S.log.join('\n')+'\n```\n';
-  dlBlob(text,'指导性案例库-诊断日志.md','text/markdown;charset=utf-8');
-  toast('日志已开始下载','如浏览器拦截，请在系统浏览器打开','✓');
+}
+function copyText(t,ok){
+  function fb(){
+    var ta=document.createElement('textarea'); ta.value=t;
+    ta.style.cssText='position:fixed;opacity:0'; document.body.appendChild(ta);
+    ta.select(); var done=false; try{ done=document.execCommand('copy'); }catch(e){}
+    document.body.removeChild(ta);
+    if(done) ok(); else toast('复制失败','请手动截屏记录日志','!');
+  }
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(ok,fb);
+  }else fb();
+}
+function downloadLog(){
+  var text=buildLogText();
+  openModal('<div class="m-ic">L</div><h3>诊断日志</h3>'+
+    '<p class="sub">'+S.log.length+' 条记录 · 可下载文件或复制后粘贴发送</p>'+
+    '<div class="m-actions" style="flex-wrap:wrap">'+
+    '<button class="ghost" id="logCopy">复制到剪贴板</button>'+
+    '<button class="go" id="logSave">下载 .md 文件</button></div>');
+  $('logCopy').onclick=function(){
+    copyText(text,function(){ toast('日志已复制','可直接粘贴到微信 / 邮件发送','✓'); closeModal(); });
+  };
+  $('logSave').onclick=function(){
+    dlBlob(text,'指导性案例库-诊断日志.md','text/markdown;charset=utf-8');
+    toast('日志已开始下载','若浏览器拦截，请在系统浏览器中重试','✓');
+  };
 }
 function bind(){
   Array.prototype.forEach.call($('tabbar').querySelectorAll('[data-tab]'),function(b){
@@ -611,6 +636,16 @@ function bind(){
     $('autoToggleSet').classList.toggle('on',S.state.auto_check);
     toast(S.state.auto_check?'已开启自动检查':'已关闭自动检查','','✓');
   };
+  $('btnCheckNow').onclick=function(){ closeSettings(); switchTab('update'); checkDataUpdate(false); };
+  $('fsMinus').onclick=function(){ S.rfs=Math.max(14,S.rfs-2); LS.set('gc_rfs',S.rfs); $('fsVal').textContent=S.rfs; toast('正文字号 '+S.rfs+'px','在阅读页生效','✓'); };
+  $('fsPlus').onclick=function(){ S.rfs=Math.min(24,S.rfs+2); LS.set('gc_rfs',S.rfs); $('fsVal').textContent=S.rfs; toast('正文字号 '+S.rfs+'px','在阅读页生效','✓'); };
+  Array.prototype.forEach.call(document.querySelectorAll('.th-btn'),function(b){
+    b.onclick=function(){
+      S.theme=b.dataset.th; LS.set('gc_theme',S.theme);
+      Array.prototype.forEach.call(document.querySelectorAll('.th-btn'),function(x){ x.classList.toggle('on',x===b); });
+      toast('阅读模式：'+({light:'日间',eye:'护眼',night:'夜间'}[S.theme]),'打开案例阅读时生效','✓');
+    };
+  });
   $('btnUpdate').onclick=function(){ switchTab('update'); };
   $('uContent').onclick=function(){ checkDataUpdate(false); };
   $('uVer').onclick=checkAppVersion;
