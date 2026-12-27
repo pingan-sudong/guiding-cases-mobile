@@ -16,6 +16,15 @@ document.addEventListener('click',function(e){
 /* 安卓原生文件桥：保存文本/二进制、下载远程文件、打开、删除、列出下载目录。
  * 新壳回调统一为 window.__gcFileCallback(id, json)；旧 GCNative 同步/Promise 接口做兼容。 */
 var GCFile = (function(){
+  // 原生壳可能在页面脚本执行前注册 window.GCFile。本文件末尾还会把
+  // window.GCFile 覆盖为 Promise 封装，因此必须先保留原生对象。
+  var injectedJavaBridge = (function(){
+    try {
+      var b = window.GCFile;
+      if (b && typeof b === 'object' && typeof b.saveText === 'function') return b;
+    } catch (e) {}
+    return null;
+  })();
   var seq = 0, callbacks = {};
   var MIME = {
     pdf:'application/pdf', docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -49,9 +58,97 @@ var GCFile = (function(){
     catch(e){ res={ok:false,msg:'原生返回结果解析失败'}; }
     if(res.ok) cb.resolve(res); else cb.reject(new Error(res.msg||res.message||'原生文件操作失败'));
   };
-  function native(){
-    // GCFile 是本文件的 Promise 封装；真实安卓桥只使用 GCNative/GCAndroid。
-    return window.GCNative || window.GCAndroid || window.AndroidDownload || null;
+  function rawBridges(){
+    var list = [
+      injectedJavaBridge,
+      window.GCNative,
+      window.GCAndroid,
+      window.AndroidDownload
+    ].filter(Boolean);
+    var seen = [];
+    return list.filter(function(b){
+      if (seen.indexOf(b) >= 0) return false;
+      seen.push(b);
+      return true;
+    });
+  }
+  function legacyCallback(b, method, name, timeoutMs, invokeNative){
+    return new Promise(function(resolve, reject){
+      var done = false;
+      var cbName = '__gcLegacyCb_' + (++seq) + '_' + Date.now().toString(36);
+      var timer = setTimeout(function(){
+        if (done) return;
+        done = true;
+        try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+        reject(new Error(method + ' 超时'));
+      }, timeoutMs || 120000);
+      window[cbName] = function(ok, message){
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+        if (ok === false || (typeof ok === 'string' && /^error:/i.test(ok))) {
+          reject(new Error(String(message || ok || method + ' 失败').replace(/^error:/i, '')));
+        } else {
+          resolve({ ok:true, name:name, path:message || '', result:ok });
+        }
+      };
+      try { invokeNative(cbName); }
+      catch (e) {
+        clearTimeout(timer);
+        try { delete window[cbName]; } catch (err) { window[cbName] = undefined; }
+        reject(e);
+      }
+    });
+  }
+  function adaptBridge(b){
+    if (!b || b.__gcLegacyAdapter) return b;
+    var a = Object.create(b);
+    a.__gcLegacyAdapter = true;
+
+    // 2026-12 旧 APK 的 AndroidDownload.saveSingle(name, text, ext) 是同步方法，
+    // 没有新壳的 saveText(name,text,mime,callbackId) 回调。
+    if (typeof a.saveText !== 'function' && typeof b.saveSingle === 'function') {
+      a.saveText = function(name, text, mime){
+        var ext = extOf(name) || extOf(mime) || 'txt';
+        return new Promise(function(resolve, reject){
+          var ret;
+          try { ret = b.saveSingle(String(name), String(text), ext); }
+          catch (e) { reject(e); return; }
+          if (ret === false) reject(new Error('原生文本保存失败'));
+          else resolve({ ok:true, name:name, path:name, result:ret });
+        });
+      };
+    }
+
+    // 旧 APK 只有 savePdf(name, base64, callbackName)，且回调参数是
+    // (ok, message)。DOCX 等非 PDF 二进制不能伪装成 PDF 写入。
+    if (typeof a.saveBase64 !== 'function' && typeof b.savePdf === 'function') {
+      a.saveBase64 = function(name, base64, mime){
+        if (!/pdf/i.test(mime || name || '')) {
+          return Promise.reject(new Error('当前旧版安卓壳仅支持直接保存 PDF；Word 请升级到含通用文件写入接口的新版本'));
+        }
+        return legacyCallback(b, 'savePdf', name, 120000, function(cbName){
+          b.savePdf(String(name), String(base64), cbName);
+        });
+      };
+    }
+    return a;
+  }
+  function bridges(){
+    return rawBridges().map(adaptBridge);
+  }
+  function native(method){
+    // GCFile 是本文件的 Promise 封装；真实安卓桥可能叫 GCFile（旧壳）、
+    // GCNative、GCAndroid 或 AndroidDownload。不同壳的方法可能分散在多个对象，
+    // 因此按当前方法选择包含该方法的桥。
+    var list = bridges();
+    if (method) {
+      for (var i = 0; i < list.length; i++) {
+        if (typeof list[i][method] === 'function') return list[i];
+      }
+    }
+    return list[0] || null;
   }
   function bridgeLog(message){
     try { if (typeof clog === 'function') clog('[原生桥] ' + message); } catch (e) {}
@@ -70,16 +167,20 @@ var GCFile = (function(){
     return (name ? name + '，' : '') + '约' + chars + '字符';
   }
   function hasMethod(names){
-    var b=native(); if(!b) return null;
     if(typeof names==='string') names=[names];
-    for(var i=0;i<names.length;i++){ if(typeof b[names[i]]==='function') return names[i]; }
+    var list=bridges();
+    for(var i=0;i<names.length;i++){
+      for(var j=0;j<list.length;j++){
+        if(typeof list[j][names[i]]==='function') return names[i];
+      }
+    }
     return null;
   }
   function waitForNative(method,timeout){
     return new Promise(function(resolve){
       var started=Date.now(), max=timeout==null?3000:timeout;
       (function check(){
-        var b=native();
+        var b=native(method);
         if(b&&(!method||typeof b[method]==='function')) return resolve(b);
         if(Date.now()-started>=max) return resolve(null);
         setTimeout(check,50);
@@ -87,7 +188,7 @@ var GCFile = (function(){
     });
   }
   async function invoke(method, args, timeout, forcedId){
-    var b=await waitForNative(method, timeout===0?3000:Math.min(timeout||30000,3000));
+    var b=await waitForNative(method, timeout===0?3000:Math.min(Math.max(timeout||30000,3000),300000));
     var summary=argSummary(args);
     return new Promise(function(resolve,reject){
       if(!b || typeof b[method]!=='function'){
@@ -140,6 +241,8 @@ var GCFile = (function(){
     });
   }
   function saveText(name, text, mime){
+    if(!name || String(name).trim()==='') return Promise.reject(new Error('缺少导出文件名'));
+    if(text==null) text='';
     var m=hasMethod(['saveText','saveFile']);
     if(m==='saveText') return invoke('saveText',[name,String(text),mime||mimeOf(name)],60000);
     if(m==='saveFile') return invoke('saveFile',[name,String(text),mime||mimeOf(name)],60000);
@@ -185,11 +288,12 @@ var GCFile = (function(){
     return Promise.reject(new Error('当前安卓版本不支持取消下载'));
   }
   function open(target,mime,name){
-    var m=hasMethod(['openFile','openDownload','openPdf','openUrl']);
+    var m=hasMethod(['openFile','openDownloadFile','openDownload','openPdf','openUrl']);
     if(!m) return Promise.reject(new Error('当前安卓版本不支持打开文件'));
     if(m==='openFile') return invoke('openFile',[target,mime||mimeOf(name),name||''],30000);
     if(m==='openPdf') return invoke('openPdf',[target,name||''],30000);
     if(m==='openUrl') return invoke('openUrl',[target,mime||mimeOf(name),name||''],30000);
+    if(m==='openDownloadFile') return invoke('openDownloadFile',[target,name||''],30000);
     return invoke('openDownload',[name||target],30000);
   }
   function readText(target,name){
@@ -206,7 +310,7 @@ var GCFile = (function(){
     var m=hasMethod(['generatePdf','exportPdfNative','createPdf']);
     if(!m) return Promise.reject(new Error('当前安卓版本不支持原生 PDF 生成'));
     var args=[title,name,casesJson];
-    var arity=native()&&typeof native()[m]==='function'?native()[m].length:0;
+    var arity=native(m)&&typeof native(m)[m]==='function'?native(m)[m].length:0;
     if(m==='generatePdf'&&taskId&&arity>=5) args.push(taskId);
     return invoke(m,args,0,taskId);
   }
@@ -214,7 +318,7 @@ var GCFile = (function(){
     var m=hasMethod(['generateDocx']);
     if(!m) return Promise.reject(new Error('当前安卓版本不支持 Word 生成'));
     var args=[title,name,casesJson];
-    var arity=native()&&typeof native()[m]==='function'?native()[m].length:0;
+    var arity=native(m)&&typeof native(m)[m]==='function'?native(m)[m].length:0;
     if(taskId&&arity>=5) args.push(taskId);
     return invoke(m,args,0,taskId);
   }
@@ -274,7 +378,7 @@ var GCFile = (function(){
     get isNative(){ return !!native(); },
     ready:waitForNative,
     hasMethod:hasMethod, mimeFor:mimeOf, isText:isTextMime,
-    saveText:saveText, saveBlob:saveBlob, saveUrl:saveUrl, cancelDownload:cancelDownload,
+    saveText:saveText, saveBase64:saveBase64, saveBlob:saveBlob, saveUrl:saveUrl, cancelDownload:cancelDownload,
     open:open, readText:readText, share:share, generatePdf:generatePdf,
     generateDocx:generateDocx, generateDocxFromCache:generateDocxFromCache,
     writeCacheChunk:writeCacheChunk, saveCacheAs:saveCacheAs,
@@ -323,6 +427,7 @@ var S = {
   favs:LS.get(FAV_KEY,[])||[], notes:LS.get(NOTE_KEY,[])||[], progress:LS.get(PROGRESS_KEY,{})||{},
   exportSource:LS.get(EXPORT_SOURCE_KEY,'dynamic')==='static'?'static':'dynamic'
 };
+document.documentElement.setAttribute('data-theme', S.theme);
 if(!cachedCases&&S.articles.length>=500){
   LS.set(CACHE_KEY,S.articles);
 }
@@ -771,6 +876,9 @@ function openReader(id){
 }
 function applyTheme(){
   var r=$('reader');
+  document.documentElement.setAttribute('data-theme',S.theme||'light');
+  var themeMeta=document.querySelector('meta[name="theme-color"]');
+  if(themeMeta) themeMeta.setAttribute('content', S.theme==='night' ? '#101720' : (S.theme==='eye' ? '#F5F6E9' : '#8B1A1A'));
   r.classList.remove('night','eye');
   if(S.theme==='night') r.classList.add('night');
   if(S.theme==='eye') r.classList.add('eye');
@@ -3556,7 +3664,8 @@ function bind(){
     b.onclick=function(){
       S.theme=b.dataset.th; LS.set('gc_theme',S.theme);
       Array.prototype.forEach.call(document.querySelectorAll('.th-btn'),function(x){ x.classList.toggle('on',x===b); });
-      toast('阅读模式：'+({light:'日间',eye:'护眼',night:'夜间'}[S.theme]),'打开案例阅读时生效','✓');
+      applyTheme();
+      toast('阅读模式：'+({light:'日间',eye:'护眼',night:'夜间'}[S.theme]),'已切换，打开案例阅读时生效','✓');
     };
   });
   $('btnUpdate').onclick=function(){ switchTab('update'); };
