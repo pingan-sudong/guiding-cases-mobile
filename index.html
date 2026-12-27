@@ -105,9 +105,10 @@ mark{background:#FFF0A8;color:inherit;border-radius:2px;padding:0 1px}
 .empty p{font-size:13px;margin:4px 0}
 
 /* 阅读页 */
-.reader{position:fixed;top:0;bottom:0;left:0;right:0;margin:0 auto;max-width:520px;z-index:50;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(14px + var(--safe-t)) max(16px,var(--safe-r)) calc(96px + var(--safe-b)) max(16px,var(--safe-l));display:none}
+.reader{position:fixed;top:0;bottom:0;left:0;right:0;margin:0 auto;max-width:520px;z-index:50;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0;display:none}
 .reader.show{display:block}
-.reader .r-head{border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:16px}
+.reader .r-head{border-bottom:1px solid var(--line);padding:4px max(16px,var(--safe-r)) 14px max(16px,var(--safe-l));margin-bottom:16px}
+.reader .r-body{padding:0 max(16px,var(--safe-r))}
 .reader .r-title{font-size:19px;line-height:1.5;font-weight:700;margin:0;color:var(--ink)}
 .reader .r-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:11.5px;color:var(--ink-2);align-items:center}
 .reader .r-body{font-size:var(--rfs,16px);line-height:var(--rlh,1.95);color:var(--ink);white-space:pre-wrap;text-align:justify;word-break:break-word}
@@ -116,10 +117,43 @@ mark{background:#FFF0A8;color:inherit;border-radius:2px;padding:0 1px}
 .reader.night .r-title{color:#E6EDF3}.reader.night .r-meta{color:#8A9AA8}.reader.night .r-body .sec{color:#E0A0A0}
 .reader.eye{background:#F5F6E9;color:#3A3F33;min-height:100vh}
 .reader.eye .r-title{color:#2F3428}.reader.eye .r-body .sec{color:#8B1A1A}
-.read-toolbar{display:flex;gap:6px;padding:0 16px 10px;flex-wrap:wrap;align-items:center}
+.read-toolbar{position:sticky;top:0;z-index:6;display:flex;gap:6px;padding:calc(10px + var(--safe-t)) max(16px,var(--safe-r)) 10px max(16px,var(--safe-l));flex-wrap:wrap;align-items:center;background:rgba(250,247,243,.94);backdrop-filter:saturate(1.6) blur(14px);-webkit-backdrop-filter:saturate(1.6) blur(14px);border-bottom:1px solid var(--line)}
 .read-toolbar button{border:1px solid var(--line-2);background:var(--card);color:var(--red-600);border-radius:9px;padding:6px 11px;font-size:12px;cursor:pointer}
 .read-toolbar button.on{background:var(--red-600);color:#fff;border-color:var(--red-600)}
 .read-toolbar .sp{flex:1}
+.rd-progress{display:block;margin:0 0 10px;font-size:11px;color:var(--ink-3);white-space:nowrap}
+.read-bottom{position:sticky;bottom:0;z-index:6;margin-top:14px;padding:10px max(16px,var(--safe-r)) calc(10px + var(--safe-b)) max(16px,var(--safe-l));background:rgba(250,247,243,.96);backdrop-filter:saturate(1.6) blur(14px);-webkit-backdrop-filter:saturate(1.6) blur(14px);border-top:1px solid var(--line);box-shadow:0 -10px 24px rgba(70,42,28,.08)}
+.read-actions{display:flex;gap:6px;align-items:center}
+.read-actions .sbtn{flex:1 1 0;min-width:0;padding:10px 5px;font-size:12px;line-height:1.2;white-space:nowrap}
+.read-actions .sbtn.on{background:var(--red-600);border-color:var(--red-600);color:#fff}
+.reader.night .read-toolbar,.reader.night .read-bottom{background:rgba(18,24,31,.96);border-color:#26323E;box-shadow:0 -10px 24px rgba(0,0,0,.28)}
+.reader.eye .read-toolbar,.reader.eye .read-bottom{background:rgba(245,246,233,.96);border-color:#D9D6C5}
+.rd-hl{background:#FFE27A;color:inherit;border-radius:3px;padding:0 1px;box-shadow:0 0 0 1px rgba(184,145,47,.22);cursor:pointer}
+.reader.night .rd-hl{background:#7A5C16;color:#FFF4C2;box-shadow:0 0 0 1px rgba(255,226,122,.22)}
+.note-quote{margin:0 0 12px;padding:10px 12px;border-left:3px solid var(--gold);background:var(--gold-100);border-radius:0 10px 10px 0;font-size:12.5px;line-height:1.7;color:var(--ink-2);white-space:pre-wrap;max-height:180px;overflow:auto}
+.note-input{width:100%;min-height:132px;resize:vertical;border:1px solid var(--line-2);border-radius:12px;padding:11px 12px;font-size:14px;line-height:1.7;background:var(--card);color:var(--ink);outline:none}
+.note-input:focus{border-color:var(--red-400);box-shadow:0 0 0 3px var(--red-100)}
+.m-actions.wrap{flex-wrap:wrap}
+.m-actions .danger-ghost{background:#fff7f6;color:#b42318;border:1px solid #e7b3ad}
+
+/* 我的：收藏、批注、备份 */
+.mine-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 16px 0}
+.stat-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 8px;text-align:center;box-shadow:var(--shadow)}
+.stat-card b{display:block;font-size:20px;color:var(--red-700);line-height:1.1}
+.stat-card span{display:block;margin-top:5px;font-size:11px;color:var(--ink-3)}
+.mine-list{padding:4px 16px 14px}
+.mine-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin-top:10px;box-shadow:var(--shadow);cursor:pointer}
+.mine-card:active{background:#fffdfb}
+.mc-title{font-size:13.5px;line-height:1.55;font-weight:700;color:var(--ink);word-break:break-word}
+.mc-meta{margin-top:6px;font-size:10.5px;line-height:1.5;color:var(--ink-3);word-break:break-all}
+.mc-quote,.mc-note{margin-top:9px;padding:9px 10px;border-radius:9px;font-size:12px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.mc-quote{background:var(--gold-100);color:#6E5520;border-left:3px solid var(--gold)}
+.mc-note{background:var(--red-50);color:var(--ink);border-left:3px solid var(--red-300)}
+.mc-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+.mini-btn{border:1px solid var(--line-2);background:var(--card);color:var(--red-600);border-radius:9px;padding:6px 10px;font-size:11.5px;cursor:pointer}
+.mini-btn.danger{color:#b42318;border-color:#e7b3ad;background:#fff7f6}
+.backup-note{font-size:11px;line-height:1.7;color:var(--ink-3);padding:0 16px 14px}
+.backup-file{display:none}
 
 /* 下载管理 */
 .dl-path{display:flex;align-items:flex-start;gap:7px;max-width:720px;margin:1px 18px 3px;color:var(--ink-3);font-size:11px;line-height:1.6}
@@ -132,6 +166,7 @@ mark{background:#FFF0A8;color:inherit;border-radius:2px;padding:0 1px}
 .dl-item{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin-bottom:10px;box-shadow:var(--shadow);display:flex;gap:12px;align-items:flex-start}
 .dl-ic{width:40px;height:46px;border-radius:8px;background:var(--red-100);color:var(--red-600);display:grid;place-items:center;font-size:11px;font-weight:700;flex:0 0 auto}
 .dl-ic.md{background:#EDE7F6;color:#7B5EA7}
+.dl-ic.csv{background:#E7F6EA;color:var(--ok)}
 .dl-info{flex:1;min-width:0}
 .dl-info .n{font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dl-info .orig{display:block;font-size:10.5px;line-height:1.5;color:var(--ink-3);margin-top:3px;word-break:break-all}
@@ -230,6 +265,7 @@ details.more[open] summary::before{content:'▾ '}
 .sbtn{border:1px solid var(--line-2);background:var(--card);color:var(--ink-2);border-radius:11px;padding:10px 12px;font-size:12.5px;cursor:pointer;white-space:nowrap}
 .sbtn.pdf{background:#FBEDED;border-color:#F4D4D4;color:#C0392B;font-weight:600;flex:1}
 .sbtn.md{background:#F0EAF8;border-color:#E0D3F0;color:#7B5EA7;font-weight:600;flex:1}
+.sbtn.csv{background:#E7F6EA;border-color:#C6E9CE;color:var(--ok);font-weight:600;flex:1}
 
 /* 弹窗 */
 .mask{position:fixed;inset:0;background:rgba(40,20,20,.42);backdrop-filter:blur(3px);z-index:60;display:none;align-items:flex-end;justify-content:center}
@@ -259,7 +295,8 @@ details.more[open] summary::before{content:'▾ '}
 .fmt-opt{flex:1;border:1.5px solid var(--line-2);border-radius:14px;padding:16px 12px;cursor:pointer;text-align:center;transition:.15s;background:var(--card)}
 .fmt-opt.sel{border-color:var(--red-500);background:var(--red-50)}
 .fmt-opt .fi{font-size:22px;font-weight:700}
-.fmt-opt.pdf .fi{color:#C0392B}.fmt-opt.md .fi{color:#7B5EA7}
+.fmt-opt.pdf .fi{color:#C0392B}.fmt-opt.md .fi{color:#7B5EA7}.fmt-opt.csv .fi{color:var(--ok)}
+.fmt-opts.three{gap:7px}.fmt-opts.three .fmt-opt{padding:14px 6px}
 .fmt-opt .ft{font-size:12px;color:var(--ink-2);margin-top:6px}
 .pick-list{max-height:172px;overflow-y:auto;background:var(--red-50);border-radius:12px;padding:6px 12px;margin:0 0 16px}
 .pick-row{display:flex;gap:9px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px;line-height:1.55;color:var(--ink-2)}
@@ -308,6 +345,7 @@ details.more[open] summary::before{content:'▾ '}
   <div class="toolrow" id="toolrow">
     <span class="count">共 <b id="count">0</b> 篇</span>
     <span class="spacer"></span>
+    <button class="lnk" id="exportCsvBtn">清单CSV</button>
     <button class="lnk" id="selPageBtn">全选本页</button>
     <button class="lnk" id="sortBtn">排序 ⌄</button>
   </div>
@@ -345,6 +383,44 @@ details.more[open] summary::before{content:'▾ '}
       <div style="font-size:11px;color:var(--ink-3);line-height:1.7;padding:10px 2px 0">内容源自最高人民法院、最高人民检察院官网；前端直连官网公开数据源比对，不经本地后端服务，无需手动添加链接。</div>
     </div>
   </div>
+
+  <div id="pageMine" class="hidden">
+    <div class="mine-stats">
+      <div class="stat-card"><b id="favCount">0</b><span>收藏</span></div>
+      <div class="stat-card"><b id="noteCount">0</b><span>批注摘录</span></div>
+      <div class="stat-card"><b id="progressCount">0</b><span>在读</span></div>
+    </div>
+    <div class="card-sec">
+      <div class="sec-h">收藏案例</div>
+      <div id="favList" class="mine-list"></div>
+    </div>
+    <div class="card-sec">
+      <div class="sec-h">批注与摘录
+        <button class="up-btn ghost" id="exportNotesBtn" style="margin-left:auto;padding:6px 10px">导出 MD</button>
+      </div>
+      <div id="noteList" class="mine-list"></div>
+    </div>
+    <div class="card-sec">
+      <div class="sec-h">备份与恢复</div>
+      <div class="up-row">
+        <div class="up-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg></div>
+        <div class="up-tx"><div class="t">导出本地备份</div><div class="d">收藏、批注、阅读进度、下载记录和阅读设置</div></div>
+        <button class="up-btn" id="backupExportBtn">导出</button>
+      </div>
+      <div class="up-row">
+        <div class="up-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg></div>
+        <div class="up-tx"><div class="t">导入备份恢复</div><div class="d">可选择合并去重，或覆盖当前本地数据</div></div>
+        <button class="up-btn ghost" id="backupImportBtn">导入</button>
+      </div>
+      <div class="up-row">
+        <div class="up-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg></div>
+        <div class="up-tx"><div class="t">导出收藏清单</div><div class="d">CSV 可用 Excel、WPS 或表格软件打开</div></div>
+        <button class="up-btn ghost" id="exportFavCsvBtn">CSV</button>
+      </div>
+      <div class="backup-note">备份文件不包含全部案例正文缓存；更换设备后可先同步官网数据，再恢复收藏和批注。</div>
+      <input type="file" id="backupFile" class="backup-file" accept="application/json,.json">
+    </div>
+  </div>
 </div>
 
 <!-- 阅读视图 -->
@@ -358,11 +434,15 @@ details.more[open] summary::before{content:'▾ '}
     <button data-rs="eye">🌿 护眼</button>
     <button data-rs="night">☾ 夜间</button>
   </div>
-  <div class="r-head"><h2 class="r-title" id="rdTitle"></h2><div class="r-meta" id="rdMeta"></div></div>
+  <div class="r-head"><h2 class="r-title" id="rdTitle"></h2><div class="r-meta" id="rdMeta"></div><div class="rd-progress" id="rdProgress">未读</div></div>
   <div class="r-body" id="rdBody"></div>
-  <div style="padding:16px;text-align:center">
-    <button class="sbtn pdf" id="rdPdf" style="flex:none;padding:11px 18px;margin-right:8px">导出本条 PDF</button>
-    <button class="sbtn md" id="rdMd" style="flex:none;padding:11px 18px">导出本条 MD</button>
+  <div class="read-bottom">
+    <div class="read-actions">
+      <button class="sbtn" id="rdFav" title="收藏本篇">☆ 收藏</button>
+      <button class="sbtn" id="rdNote" title="摘录或批注">✎ 批注</button>
+      <button class="sbtn pdf" id="rdPdf" title="导出 PDF">PDF</button>
+      <button class="sbtn md" id="rdMd" title="导出 Markdown">MD</button>
+    </div>
   </div>
 </div>
 
@@ -370,6 +450,7 @@ details.more[open] summary::before{content:'▾ '}
 <div class="selbar" id="selbar">
   <div class="sinfo">已选 <b id="selCnt">0</b> 篇</div>
   <button class="sbtn" id="selClear">取消</button>
+  <button class="sbtn csv" id="selCsv">CSV</button>
   <button class="sbtn pdf" id="selPdf">PDF</button>
   <button class="sbtn md" id="selMd">MD</button>
 </div>
@@ -379,6 +460,7 @@ details.more[open] summary::before{content:'▾ '}
   <button class="tab active" data-tab="all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h16M4 19h10"/></svg>全部</button>
   <button class="tab" data-tab="category"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v4H4zM4 13h7v6H4zM13 13h7v6h-7z"/></svg>分类</button>
   <button class="tab" data-tab="downloads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>下载</button>
+  <button class="tab" data-tab="mine"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>我的</button>
   <button class="tab" data-tab="update"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9M12 7v5l3 2"/></svg>更新</button>
 </div>
 
@@ -437,6 +519,6 @@ details.more[open] summary::before{content:'▾ '}
 </div>
 
 <div class="toast" id="toast"><div class="ta" id="toastIc">✓</div><div class="tb"><div class="tt" id="toastTt"></div><div class="td" id="toastTd"></div></div><button class="tx" id="toastX">×</button></div>
-<script src="app.js?v=20261227t"></script>
+<script src="app.js?v=20261227v"></script>
 </body>
 </html>

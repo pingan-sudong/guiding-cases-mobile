@@ -7,12 +7,13 @@
 var $ = function(id){ return document.getElementById(id); };
 var LS = {
   get:function(k,d){ try{ var v=localStorage.getItem(k); return v===null?d:JSON.parse(v); }catch(e){ return d; } },
-  set:function(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+  set:function(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); return true; }catch(e){ return false; } }
 };
 var META = window.CASES_META || {};
 var BUILTIN = window.CASES_DATA || [];
 var CACHE_KEY='gc_cases_sync_v1', SYNC_TIME_KEY='gc_sync_time_v1', BUILD_KEY='gc_data_build_v1';
-var LOG_KEY='gc_client_log_v1', EXPORT_SOURCE_KEY='gc_export_source_v1';
+var LOG_KEY='gc_client_log_v1', EXPORT_SOURCE_KEY='gc_export_source_v1', DL_KEY='gc_dl_history_v1';
+var FAV_KEY='gc_favorites_v1', NOTE_KEY='gc_notes_v1', PROGRESS_KEY='gc_read_progress_v1';
 var S = {
   articles: LS.get(CACHE_KEY, null) || BUILTIN,
   state:{ version:META.version||'1.0.0', data_build:LS.get(BUILD_KEY, null)||META.build||'—',
@@ -23,9 +24,12 @@ var S = {
   tab:'all', org:'all', cause:'all', sort:'latest', page:1, pageSize:10,
   selected:new Set(), cur:null, rfs:LS.get('gc_rfs',16), theme:LS.get('gc_theme','light'), busy:false,
   fmt:'pdf', exportIds:[], notified:false,
+  favs:LS.get(FAV_KEY,[])||[], notes:LS.get(NOTE_KEY,[])||[], progress:LS.get(PROGRESS_KEY,{})||{},
   exportSource:LS.get(EXPORT_SOURCE_KEY,'dynamic')==='static'?'static':'dynamic'
 };
 function esc(s){ return (s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function escapeRegExp(s){ return String(s||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); }
+function uid(prefix){ return prefix+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8); }
 function nowStr(){ var d=new Date(),p=function(n){return n<10?'0'+n:''+n;};
   return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes()); }
 function clog(msg){
@@ -63,7 +67,7 @@ function refresh(){
   $('autoToggleSet').classList.toggle('on',!!S.state.auto_check);
   $('autoDesc').textContent='自动检查、诊断日志与缓存管理';
   $('dataUpDesc').textContent='直连官网公开数据源 · 共 '+S.articles.length+' 篇 · 上次同步 '+S.state.last_sync.slice(5);
-  renderTip(); renderFilters(); renderList(); renderPager(); renderDownloads(); renderSources(); renderLog();
+  renderTip(); renderFilters(); renderList(); renderPager(); renderDownloads(); renderSources(); renderLog(); renderMine();
 }
 function renderTip(){
   var e=S.state.last_export, tip=$('updateTip');
@@ -168,22 +172,189 @@ function renderSelbar(){
   $('selbar').classList.toggle('show',n>0&&(S.tab==='all'||S.tab==='category'));
 }
 
+/* ---------- 收藏、批注、阅读进度 ---------- */
+function caseById(id){ return S.articles.filter(function(a){return a.id===id;})[0]||null; }
+function isFav(id){ return S.favs.some(function(x){return x.id===id;}); }
+function noteCountFor(id){ return S.notes.filter(function(n){return n.caseId===id;}).length; }
+function saveFavs(next){
+  if(!LS.set(FAV_KEY,next)){ toast('收藏保存失败','本地存储空间不足，请先导出备份','!'); return false; }
+  S.favs=next; return true;
+}
+function saveNotes(next){
+  if(!LS.set(NOTE_KEY,next)){ toast('批注保存失败','本地存储空间不足，请先导出备份','!'); return false; }
+  S.notes=next; return true;
+}
+function saveProgressMap(next){
+  if(!LS.set(PROGRESS_KEY,next)){ toast('阅读进度保存失败','本地存储空间不足','!'); return false; }
+  S.progress=next; return true;
+}
+function toggleCurrentFav(){
+  if(!S.cur) return;
+  var id=S.cur.id, next=S.favs.slice(), idx=next.findIndex(function(x){return x.id===id;});
+  if(idx>=0) next.splice(idx,1);
+  else next.unshift({id:id,ts:Date.now()});
+  if(!saveFavs(next)) return;
+  updateReaderActionState(); renderMine();
+  toast(idx>=0?'已取消收藏':'已收藏',S.cur.label+' '+S.cur.title.slice(0,24),idx>=0?'':'★');
+}
+function updateReaderActionState(){
+  if(!S.cur) return;
+  var fav=$('rdFav');
+  if(fav){
+    var on=isFav(S.cur.id);
+    fav.classList.toggle('on',on);
+    fav.textContent=on?'★ 已收藏':'☆ 收藏';
+  }
+}
+function quoteRanges(raw, notes){
+  var ranges=[];
+  notes.forEach(function(n){
+    if(!n.quote||n.quote.indexOf('\n')>=0) return;
+    var from=0, pos;
+    while((pos=raw.indexOf(n.quote,from))>=0){
+      ranges.push({start:pos,end:pos+n.quote.length,id:n.id});
+      from=pos+Math.max(1,n.quote.length);
+    }
+  });
+  ranges.sort(function(a,b){ return a.start-b.start || b.end-a.end; });
+  var kept=[];
+  ranges.forEach(function(r){
+    if(!kept.length||r.start>=kept[kept.length-1].end) kept.push(r);
+  });
+  return kept;
+}
+function renderReaderBody(){
+  if(!S.cur) return;
+  var a=S.cur, byPi={};
+  S.notes.forEach(function(n){
+    if(n.caseId!==a.id||!n.quote||n.quote.indexOf('\n')>=0) return;
+    var pi=(typeof n.pi==='number'&&a.paragraphs[n.pi]&&a.paragraphs[n.pi].indexOf(n.quote)>=0)?n.pi:-1;
+    if(pi<0){
+      pi=(a.paragraphs||[]).findIndex(function(p){return p.indexOf(n.quote)>=0;});
+    }
+    if(pi>=0){ (byPi[pi]=byPi[pi]||[]).push(n); }
+  });
+  $('rdBody').innerHTML=(a.paragraphs||[]).map(function(p,i){
+    var heading=/^【[^】]+】$/.test(p);
+    var ranges=quoteRanges(p,byPi[i]||[]), cursor=0, html='';
+    ranges.forEach(function(r){
+      html+=esc(p.slice(cursor,r.start));
+      html+='<mark class="rd-hl" data-note-id="'+esc(r.id)+'" title="点击编辑批注">'+esc(p.slice(r.start,r.end))+'</mark>';
+      cursor=r.end;
+    });
+    html+=esc(p.slice(cursor));
+    return '<p class="rd-p'+(heading?' sec':'')+'" data-pi="'+i+'">'+html+'</p>';
+  }).join('');
+}
+function currentSelectionQuote(){
+  var sel=window.getSelection();
+  if(!sel||sel.isCollapsed||!sel.toString().trim()) return '';
+  return sel.toString().replace(/\r\n/g,'\n').trim();
+}
+function currentSelectionParagraph(){
+  var sel=window.getSelection();
+  if(!sel||!sel.anchorNode) return null;
+  var node=sel.anchorNode;
+  var el=node.nodeType===1?node:node.parentElement;
+  var p=el&&el.closest?el.closest('.rd-p'):null;
+  return p?parseInt(p.dataset.pi,10):null;
+}
+function openNoteEditor(noteId,preset){
+  var editing=noteId?S.notes.filter(function(n){return n.id===noteId;})[0]:null;
+  var quote=editing?editing.quote:(preset&&preset.quote||'');
+  var pi=editing?editing.pi:(preset?preset.pi:null);
+  openModal('<h3>'+(editing?'编辑批注':'写摘录批注')+'</h3>'+
+    (quote?'<div class="note-quote">'+esc(quote)+'</div>':'<p class="sub">未选择正文时，可直接记录案件要点。</p>')+
+    '<textarea id="noteText" class="note-input" placeholder="记录裁判要旨、争议焦点、办案思路或待核对问题…">'+esc(editing?editing.note:'')+'</textarea>'+
+    '<div class="dl-note">'+(quote?'摘录已绑定当前案例；点击正文中的黄色文字可再次编辑。':'批注会保存在本机，可在“我的”页统一查看和导出。')+'</div>'+
+    '<div class="m-actions wrap" style="margin-top:12px">'+
+      (editing?'<button class="ghost danger-ghost" id="noteDeleteBtn" style="margin-right:auto">删除</button>':'')+
+      '<button class="ghost" id="noteCancelBtn">取消</button>'+
+      '<button class="go" id="noteSaveBtn">保存</button>'+
+    '</div>');
+  var input=$('noteText');
+  setTimeout(function(){ input.focus(); },80);
+  $('noteCancelBtn').onclick=closeModal;
+  if(editing){
+    $('noteDeleteBtn').onclick=function(){ confirmDeleteNote(editing.id); };
+  }
+  $('noteSaveBtn').onclick=function(){
+    var text=input.value.trim();
+    if(!text&&!quote){ toast('请填写批注或选择摘录文字','','!'); return; }
+    var now=nowStr();
+    if(editing){
+      editing.note=text; editing.updatedAt=now;
+      if(!saveNotes(S.notes.slice())) return;
+    }else{
+      var rec={
+        id:uid('note'), caseId:S.cur.id, label:S.cur.label, title:S.cur.title,
+        quote:quote, note:text, pi:pi, createdAt:now, updatedAt:now
+      };
+      var next=[rec].concat(S.notes);
+      if(!saveNotes(next)) return;
+    }
+    closeModal(); renderReaderBody(); renderMine();
+    toast('批注已保存','可在“我的”页查看、导出','✓');
+  };
+}
+function confirmDeleteNote(id){
+  var n=S.notes.filter(function(x){return x.id===id;})[0];
+  if(!n){ closeModal(); return; }
+  openModal('<h3>删除这条批注？</h3><p class="sub">摘录和批注将从本机删除，此操作不可恢复。</p>'+
+    '<div class="m-actions"><button class="ghost" id="noteDelCancel">取消</button>'+
+    '<button class="go" id="noteDelOk" style="background:#b42318">删除</button></div>');
+  $('noteDelCancel').onclick=function(){
+    if(S.cur) openNoteEditor(id); else closeModal();
+  };
+  $('noteDelOk').onclick=function(){
+    var next=S.notes.filter(function(x){return x.id!==id;});
+    if(!saveNotes(next)) return;
+    closeModal();
+    if(S.cur) renderReaderBody();
+    renderMine();
+    toast('批注已删除','','✓');
+  };
+}
+function saveReaderProgress(){
+  if(!S.cur) return;
+  var r=$('reader'), max=r.scrollHeight-r.clientHeight;
+  var pct=max>0?Math.max(0,Math.min(100,Math.round(r.scrollTop/max*100))):100;
+  var old=S.progress[S.cur.id]||{};
+  var next=Object.assign({},S.progress);
+  next[S.cur.id]={scrollTop:r.scrollTop,percent:pct,updatedAt:nowStr()};
+  if(!saveProgressMap(next)) return;
+  var el=$('rdProgress');
+  if(el) el.textContent='已读 '+pct+'%';
+}
+var _progressTimer=null;
+function scheduleReaderProgress(){
+  clearTimeout(_progressTimer);
+  _progressTimer=setTimeout(saveReaderProgress,250);
+}
+function restoreReaderProgress(){
+  var r=$('reader'), p=S.progress[S.cur.id];
+  r.scrollTop=0;
+  $('rdProgress').textContent=p?('已读 '+(p.percent||0)+'%'):'未读';
+  if(p&&p.scrollTop>0){
+    requestAnimationFrame(function(){ r.scrollTop=p.scrollTop; });
+    setTimeout(function(){ r.scrollTop=p.scrollTop; },80);
+  }
+}
 /* ---------- 阅读视图 ---------- */
 function openReader(id){
-  var a=S.articles.filter(function(x){return x.id===id;})[0];
+  var a=caseById(id);
   if(!a){ toast('加载失败','未找到该篇案例','!'); return; }
   S.cur=a;
   $('rdTitle').textContent=a.label+'　'+a.title;
   $('rdMeta').style.display='';
   $('rdMeta').innerHTML='<span class="badge">'+esc(a.label)+'</span><span class="badge topic">'+esc(a.cause||a.source)+'</span>'+
-    (a.date?'<span>'+esc(a.date)+'</span>':'')+'<span>'+(a.word_count||0)+' 字</span>';
-  $('rdBody').innerHTML=(a.paragraphs||[]).map(function(p){
-    if(/^【[^】]+】$/.test(p)) return '<span class="sec">'+esc(p)+'</span>';
-    return esc(p);
-  }).join('\n');
+    (a.date?'<span>'+esc(a.date)+'</span>':'')+'<span>'+(a.word_count||0)+' 字</span>'+
+    (noteCountFor(a.id)?'<span>批注 '+noteCountFor(a.id)+'</span>':'');
+  renderReaderBody();
+  updateReaderActionState();
   applyTheme();
   $('reader').classList.add('show');
-  window.scrollTo(0,0);
+  restoreReaderProgress();
 }
 function applyTheme(){
   var r=$('reader');
@@ -195,10 +366,177 @@ function applyTheme(){
     b.classList.toggle('on', b.dataset.rs===S.theme);
   });
 }
-function closeReader(){ $('reader').classList.remove('show'); S.cur=null; }
+function closeReader(){
+  if(S.cur) saveReaderProgress();
+  $('reader').classList.remove('show');
+  S.cur=null;
+  renderMine();
+}
+
+/* ---------- 我的：收藏、批注、备份 ---------- */
+function mineCard(a,extra){
+  if(!a) return '';
+  var p=S.progress[a.id];
+  var meta=[a.label,a.cause||a.source,a.date].filter(Boolean).join(' · ');
+  if(p&&p.percent) meta+=' · 已读 '+p.percent+'%';
+  return '<div class="mine-card" data-open-case="'+esc(a.id)+'">'+
+    '<div class="mc-title">'+esc(a.title)+'</div>'+
+    '<div class="mc-meta">'+esc(meta)+'</div>'+extra+'</div>';
+}
+function renderMine(){
+  var favBox=$('favList'), noteBox=$('noteList');
+  if(!favBox||!noteBox) return;
+  var validFavs=S.favs.map(function(x){return Object.assign({},x,{a:caseById(x.id)});}).filter(function(x){return x.a;});
+  var progressCount=Object.keys(S.progress).filter(function(id){return caseById(id);}).length;
+  $('favCount').textContent=validFavs.length;
+  $('noteCount').textContent=S.notes.length;
+  $('progressCount').textContent=progressCount;
+  favBox.innerHTML=validFavs.length?validFavs.slice().sort(function(a,b){return (b.ts||0)-(a.ts||0);}).map(function(x){
+    return mineCard(x.a,
+      '<div class="mc-actions">'+
+        '<button class="mini-btn" data-open-case="'+esc(x.a.id)+'">阅读</button>'+
+        '<button class="mini-btn danger" data-remove-fav="'+esc(x.a.id)+'">取消收藏</button>'+
+      '</div>');
+  }).join(''):'<div class="empty" style="padding:34px 10px"><div class="ico">☆</div><p>还没有收藏案例</p><p>打开案例后点“收藏”，可在这里快速找回。</p></div>';
+  noteBox.innerHTML=S.notes.length?S.notes.slice().sort(function(a,b){
+    return String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||''));
+  }).map(function(n){
+    var a=caseById(n.caseId);
+    var quote=n.quote?'<div class="mc-quote">'+esc(n.quote)+'</div>':'';
+    var note=n.note?'<div class="mc-note">'+esc(n.note)+'</div>':'';
+    var meta=esc((n.label||'')+' · '+(n.updatedAt||n.createdAt||''));
+    return '<div class="mine-card" data-open-case="'+esc(n.caseId)+'">'+
+      '<div class="mc-title">'+esc(n.title||'未命名案例')+'</div>'+
+      quote+note+
+      '<div class="mc-meta">'+meta+'</div>'+
+      '<div class="mc-actions">'+
+        '<button class="mini-btn" data-edit-note="'+esc(n.id)+'">编辑</button>'+
+        (a?'<button class="mini-btn" data-open-case="'+esc(n.caseId)+'">打开案例</button>':'')+
+        '<button class="mini-btn danger" data-delete-note="'+esc(n.id)+'">删除</button>'+
+      '</div></div>';
+  }).join(''):'<div class="empty" style="padding:34px 10px"><div class="ico">✎</div><p>还没有批注或摘录</p><p>阅读时选中正文，点“摘录/批注”即可保存。</p></div>';
+}
+function removeFavorite(id){
+  var next=S.favs.filter(function(x){return x.id!==id;});
+  if(!saveFavs(next)) return;
+  renderMine();
+  toast('已取消收藏','','✓');
+}
+function buildNotesMarkdown(){
+  var lines=['# 指导性案例批注与摘录','', '导出时间：'+new Date().toLocaleString('zh-CN'),''];
+  S.notes.forEach(function(n,i){
+    lines.push('## '+(i+1)+'. '+(n.label||'')+'　'+(n.title||''));
+    lines.push('');
+    lines.push('- 案例编号：'+(n.label||''));
+    lines.push('- 保存时间：'+(n.updatedAt||n.createdAt||''));
+    if(n.quote){ lines.push(''); lines.push('> '+n.quote.replace(/\n/g,'\n> ')); }
+    if(n.note){ lines.push(''); lines.push('**批注：** '+n.note.replace(/\n/g,'\n\n')); }
+    lines.push(''); lines.push('---'); lines.push('');
+  });
+  return lines.join('\n');
+}
+function downloadNotesMarkdown(){
+  if(!S.notes.length){ toast('暂无批注可导出','先在阅读页保存摘录或批注','!'); return; }
+  var name='指导性案例批注_'+nowStr().replace(/[- :]/g,'')+'.md';
+  var blob=new Blob([buildNotesMarkdown()],{type:'text/markdown;charset=utf-8'});
+  rememberBlob(name,blob);
+  dlRecord(name,blob.size,'批注导出',null,name,{fmt:'md'});
+  shareOrDownload(blob,name);
+}
+var BACKUP_KEYS=[
+  FAV_KEY,NOTE_KEY,PROGRESS_KEY,DL_KEY,EXPORT_SOURCE_KEY,
+  'gc_rfs','gc_theme','gc_auto',SYNC_TIME_KEY,BUILD_KEY
+];
+var pendingBackup=null;
+function buildBackupPayload(){
+  var data={};
+  BACKUP_KEYS.forEach(function(k){ data[k]=LS.get(k,null); });
+  return {
+    app:'guiding-cases-mobile', format:'gc-local-backup', version:1,
+    exportedAt:new Date().toISOString(), data:data
+  };
+}
+function downloadBackup(){
+  var name='指导性案例库备份_'+nowStr().replace(/[- :]/g,'')+'.json';
+  var blob=new Blob([JSON.stringify(buildBackupPayload(),null,2)],{type:'application/json;charset=utf-8'});
+  rememberBlob(name,blob);
+  dlRecord(name,blob.size,'本地备份',null,name,{fmt:'json'});
+  shareOrDownload(blob,name);
+}
+function readBackupFile(file){
+  var reader=new FileReader();
+  reader.onload=function(){
+    var parsed;
+    try{ parsed=JSON.parse(String(reader.result)); }
+    catch(e){ toast('备份文件无法识别','请选择本应用导出的 JSON 备份','!'); return; }
+    var data=parsed&&parsed.data&&typeof parsed.data==='object'?parsed.data:parsed;
+    if(!data||typeof data!=='object'||!BACKUP_KEYS.some(function(k){return Object.prototype.hasOwnProperty.call(data,k);})){
+      toast('备份内容不完整','未找到可恢复的收藏、批注或设置数据','!'); return;
+    }
+    pendingBackup=data;
+    var favs=Array.isArray(data[FAV_KEY])?data[FAV_KEY].length:0;
+    var notes=Array.isArray(data[NOTE_KEY])?data[NOTE_KEY].length:0;
+    var progress=data[PROGRESS_KEY]&&typeof data[PROGRESS_KEY]==='object'?Object.keys(data[PROGRESS_KEY]).length:0;
+    var hist=Array.isArray(data[DL_KEY])?data[DL_KEY].length:0;
+    openModal('<h3>恢复本地备份</h3><p class="sub">备份包含收藏 '+favs+' 条、批注 '+notes+' 条、进度 '+progress+' 条、导出记录 '+hist+' 条。</p>'+
+      '<div class="del-choice sel" data-backup-mode="merge"><input type="radio" name="backupMode" value="merge" checked>'+
+      '<span><div class="dt">合并恢复（推荐）</div><div class="dd">收藏、批注、进度和导出记录按编号去重合并；阅读设置以备份为准。</div></span></div>'+
+      '<div class="del-choice" data-backup-mode="replace"><input type="radio" name="backupMode" value="replace">'+
+      '<span><div class="dt">覆盖当前数据</div><div class="dd">先清空当前收藏、批注、进度、导出记录和设置，再完整写入备份。案例正文缓存不会被删除。</div></span></div>'+
+      '<div class="m-actions" style="margin-top:14px"><button class="ghost" id="backupCancel">取消</button>'+
+      '<button class="go" id="backupApply">开始恢复</button></div>');
+    var mode='merge';
+    Array.prototype.forEach.call($('modalBody').querySelectorAll('[data-backup-mode]'),function(card){
+      card.onclick=function(){
+        mode=card.dataset.backupMode;
+        Array.prototype.forEach.call($('modalBody').querySelectorAll('[data-backup-mode]'),function(c){
+          c.classList.toggle('sel',c===card);
+          c.querySelector('input').checked=c===card;
+        });
+      };
+    });
+    $('backupCancel').onclick=function(){ pendingBackup=null; closeModal(); };
+    $('backupApply').onclick=function(){ applyBackup(mode); };
+  };
+  reader.onerror=function(){ toast('文件读取失败','请重试或更换文件','!'); };
+  reader.readAsText(file);
+}
+function mergeById(current,incoming,idKey){
+  var map={};
+  (current||[]).forEach(function(x){ if(x&&x[idKey]) map[x[idKey]]=x; });
+  (incoming||[]).forEach(function(x){ if(x&&x[idKey]) map[x[idKey]]=Object.assign({},map[x[idKey]],x); });
+  return Object.keys(map).map(function(k){return map[k];});
+}
+function applyBackup(mode){
+  if(!pendingBackup) return;
+  var data=pendingBackup;
+  try{
+    if(mode==='replace'){
+      BACKUP_KEYS.forEach(function(k){ localStorage.removeItem(k); });
+    }
+    var favs=Array.isArray(data[FAV_KEY])?data[FAV_KEY]:[];
+    var notes=Array.isArray(data[NOTE_KEY])?data[NOTE_KEY]:[];
+    var progress=(data[PROGRESS_KEY]&&typeof data[PROGRESS_KEY]==='object')?data[PROGRESS_KEY]:{};
+    var history=Array.isArray(data[DL_KEY])?data[DL_KEY]:[];
+    if(mode==='merge'){
+      favs=mergeById(S.favs,favs,'id');
+      notes=mergeById(S.notes,notes,'id');
+      history=mergeById(dlHist(),history,'name');
+      progress=Object.assign({},S.progress,progress);
+    }
+    LS.set(FAV_KEY,favs); LS.set(NOTE_KEY,notes); LS.set(PROGRESS_KEY,progress); LS.set(DL_KEY,history);
+    ['gc_rfs','gc_theme','gc_auto',SYNC_TIME_KEY,BUILD_KEY,EXPORT_SOURCE_KEY].forEach(function(k){
+      if(Object.prototype.hasOwnProperty.call(data,k)) LS.set(k,data[k]);
+    });
+    pendingBackup=null; closeModal();
+    toast('备份恢复完成','正在刷新本地数据…','✓');
+    setTimeout(function(){ location.reload(); },900);
+  }catch(e){
+    toast('恢复失败',e&&e.message?e.message:'请确认备份文件未损坏','!');
+  }
+}
 
 /* ---------- 下载通道 ---------- */
-var DL_KEY='gc_dl_history_v1';
 var liveBlobs={}, liveUrls={};
 function dlHist(){ return LS.get(DL_KEY,[])||[]; }
 function dlHas(name){ return dlHist().some(function(x){return x.name===name;}); }
@@ -346,11 +684,11 @@ function openBlobUrl(url,name){
 }
 function showBlobActions(name,blob,opts){
   opts=opts||{};
-  var ext=fileExt(name), isPdf=ext==='pdf', isMd=ext==='md';
+  var ext=fileExt(name), isPdf=ext==='pdf', isMd=ext==='md', isText=isMd||ext==='csv';
   var shareOk=canShareFiles(blob);
   var primary=opts.preview?'在线预览 / 打开':(shareOk?'打开 / 分享':'打开文件');
   openModal(
-    '<div class="m-ic">'+(isPdf?'PDF':isMd?'MD':'FILE')+'</div>'+
+    '<div class="m-ic">'+(isPdf?'PDF':isMd?'MD':ext==='csv'?'CSV':'FILE')+'</div>'+
     '<h3>保存或打开文件</h3>'+
     '<p class="sub">生成完成。可先修改文件名，再保存、分享或交给 WPS / PDF 阅读器打开。</p>'+
     '<input id="faName" class="dl-name-input" value="'+esc(name)+'" aria-label="文件名">'+
@@ -381,7 +719,7 @@ function showBlobActions(name,blob,opts){
         var url=liveUrls[name]||URL.createObjectURL(blob);
         openBlobUrl(url,nn);
       });
-    }else if(isMd){
+    }else if(isText){
       blob.text().then(function(text){
         closeModal();
         $('rdTitle').textContent=nn; $('rdMeta').style.display='none';
@@ -490,8 +828,9 @@ function renderDynamicExport(){
         '<div class="dl-info"><div class="n">'+esc(o.short)+' · '+n+' 篇</div>'+
         '<div class="p">'+esc(o.desc)+'</div></div>'+
         '<div class="dl-actions">'+
-          '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="md">导出 MD</button>'+
-          '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="pdf">导出 PDF</button>'+
+          '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="csv">CSV</button>'+
+          '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="md">MD</button>'+
+          '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="pdf">PDF</button>'+
         '</div></div>';
     }).join('')+'</div>';
 }
@@ -499,9 +838,9 @@ function renderDownloads(){
   var main=S.exports.filter(function(e){return e.main;});
   var rest=S.exports.filter(function(e){return !e.main;});
   function item(e){
-    var isPdf=/\.pdf$/i.test(e.name), isMd=/\.md$/i.test(e.name);
+    var isPdf=/\.pdf$/i.test(e.name), isMd=/\.md$/i.test(e.name), isCsv=/\.csv$/i.test(e.name);
     var got=dlHas(e.name);
-    return '<div class="dl-item org-item"><div class="dl-ic'+(isMd?' md':'')+'">'+(isPdf?'PDF':isMd?'MD':'FILE')+'</div>'+
+    return '<div class="dl-item org-item"><div class="dl-ic'+(isMd?' md':isCsv?' csv':'')+'">'+(isPdf?'PDF':isMd?'MD':isCsv?'CSV':'FILE')+'</div>'+
       '<div class="dl-info"><div class="n">'+esc(e.name)+'</div>'+
       '<div class="p">'+(e.size?fmtSize(e.size)+' · ':'')+(got?'有本页下载记录':'固定版本文件')+'</div>'+
       (got?'<div class="s">可重新下载；若原文件仍在手机下载目录，也可直接打开或分享。</div>':'')+'</div>'+
@@ -539,9 +878,9 @@ function renderDownloads(){
     (hist.length?'<button class="up-btn ghost" id="histClear" style="margin-left:auto">清空</button>':'')+'</div>';
   if(hist.length){
     html+=hist.map(function(x,i){
-      var isPdf=/\.pdf$/i.test(x.name), isMd=/\.md$/i.test(x.name);
+      var isPdf=/\.pdf$/i.test(x.name), isMd=/\.md$/i.test(x.name), isCsv=/\.csv$/i.test(x.name);
       var live=!!liveUrls[x.name];
-      return '<div class="dl-item org-item"><div class="dl-ic'+(isMd?' md':'')+'">'+(isPdf?'PDF':isMd?'MD':'FILE')+'</div>'+
+      return '<div class="dl-item org-item"><div class="dl-ic'+(isMd?' md':isCsv?' csv':'')+'">'+(isPdf?'PDF':isMd?'MD':isCsv?'CSV':'FILE')+'</div>'+
         '<div class="dl-info"><div class="n">'+esc(x.alias||x.name)+'</div>'+
         (x.alias?'<span class="orig">原名：'+esc(x.name)+'</span>':'')+
         '<div class="p">'+(x.size?fmtSize(x.size)+' · ':'')+'下载于 '+esc(x.ts||'')+(x.src?' · '+esc(x.src):'')+'</div></div>'+
@@ -674,6 +1013,47 @@ function buildMD(list,title){
   });
   return s;
 }
+function csvCell(v){
+  return '"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+}
+function extractParagraphField(a,labels){
+  var ps=a.paragraphs||[];
+  for(var i=0;i<ps.length;i++){
+    var raw=String(ps[i]||'');
+    var m=raw.match(/^【(.+?)】(.*)$/);
+    if(!m) continue;
+    var name=m[1].replace(/\s/g,'');
+    if(labels.indexOf(name)<0) continue;
+    if(m[2]&&m[2].trim()) return m[2].trim();
+    var out=[];
+    for(var j=i+1;j<ps.length;j++){
+      var next=String(ps[j]||'');
+      if(/^【[^】]+】/.test(next)) break;
+      if(next.trim()) out.push(next.trim());
+    }
+    return out.join('\n');
+  }
+  return '';
+}
+function buildCSV(list){
+  var headers=[
+    '序号','机构','指导性案例编号','标题','分类/案由','发布日期','效力状态','字数','来源',
+    '原文链接','裁判要点','关键词','相关法条','收藏状态','批注数量','阅读进度'
+  ];
+  var rows=[headers.map(csvCell).join(',')];
+  list.forEach(function(a,i){
+    var holding=a.summary||extractParagraphField(a,['裁判要点']);
+    var keywords=extractParagraphField(a,['关键词']);
+    var laws=extractParagraphField(a,['相关法条']);
+    var progress=S.progress[a.id];
+    rows.push([
+      i+1,a.org||'',a.label||'',a.title||'',a.cause||'',a.date||'',a.status||'',
+      a.word_count||'',a.source||'',a.url||'',holding,keywords,laws,
+      isFav(a.id)?'是':'否',noteCountFor(a.id),progress?progress.percent+'%':''
+    ].map(csvCell).join(','));
+  });
+  return '\uFEFF'+rows.join('\r\n');
+}
 /* PDF 组件按需加载：点「下载 PDF」时才加载 jsPDF + 仿宋中文字库。
    组件与字库均为静态文件：用 force-cache 复用浏览器缓存，首次下载后不再重复拉取；
    带 30 秒超时，失败给出明确提示，不会无声卡在加载中。 */
@@ -805,7 +1185,7 @@ function exportOrg(org,fmt){
   var ids=orgExportIds(org);
   if(!ids.length){ toast('当前没有可导出的案例','请先检查官网数据同步','!'); return; }
   var display=org==='all'?'全部案例':orgDisplayName(org)+'指导性案例';
-  var prefix=org==='最高法'?'最高人民法院指导性案例':org==='最高检'?'最高人民检察院指导性案例':'全部指导性案例';
+  var prefix=fmt==='csv'?'指导性案例清单':(org==='最高法'?'最高人民法院指导性案例':org==='最高检'?'最高人民检察院指导性案例':'全部指导性案例');
   var title='导出'+display+' '+ids.length+' 篇';
   var regen={kind:'org',org:org,fmt:fmt,title:title};
   doExport(ids,fmt,{
@@ -857,8 +1237,9 @@ function doExport(ids,fmt,opts){
   }).join('');
   openModal('<h3>'+esc(title)+'</h3><p class="sub">'+(opts.dynamic?'按当前已同步数据实时生成；新增案例同步后会进入下一次导出。':'按公文版式自适应排版，前端直接生成 PDF / MD')+'</p>'+
     env+largeWarn+
-    '<div class="fmt-opts"><div class="fmt-opt pdf'+(S.fmt==='pdf'?' sel':'')+'" data-fmt="pdf"><div class="fi">PDF</div><div class="ft">A4 公文版式</div></div>'+
-    '<div class="fmt-opt md'+(S.fmt==='md'?' sel':'')+'" data-fmt="md"><div class="fi">MD</div><div class="ft">纯文本</div></div></div>'+
+    '<div class="fmt-opts three"><div class="fmt-opt pdf'+(S.fmt==='pdf'?' sel':'')+'" data-fmt="pdf"><div class="fi">PDF</div><div class="ft">公文版式</div></div>'+
+    '<div class="fmt-opt md'+(S.fmt==='md'?' sel':'')+'" data-fmt="md"><div class="fi">MD</div><div class="ft">纯文本</div></div>'+
+    '<div class="fmt-opt csv'+(S.fmt==='csv'?' sel':'')+'" data-fmt="csv"><div class="fi">CSV</div><div class="ft">表格清单</div></div></div>'+
     '<label class="dl-name-label" for="exName">保存文件名</label>'+
     '<input id="exName" class="dl-name-input" value="'+esc(initialName)+'" placeholder="例如：最高法_285篇_全文">'+
     '<div class="pick-list">'+picks+(n>12?'<div class="pick-row">… 其余 '+(n-12)+' 篇</div>':'')+'</div>'+
@@ -886,6 +1267,15 @@ function doExport(ids,fmt,opts){
         });
         toast('MD 已生成',n+' 篇；可直接分享、保存或导入笔记','✓');
       }catch(e){ toast('MD 生成失败',e.message||String(e),'!'); }
+    }else if(S.fmt==='csv'){
+      try{
+        var csv=buildCSV(list);
+        var csvBlob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+        finishGeneratedExport(csvBlob,t,csvBlob.size,{
+          count:n,org:opts.org,fmt:'csv',dynamic:opts.dynamic,regen:regen
+        });
+        toast('CSV 清单已生成',n+' 条；可用 Excel、WPS 打开','✓');
+      }catch(e){ toast('CSV 生成失败',e.message||String(e),'!'); }
     }else{
       $('exGo').disabled=true; $('exGo').textContent='正在排版，请勿关闭页面…';
       exportPDF(list,t,function(doc){
@@ -915,6 +1305,33 @@ function doExport(ids,fmt,opts){
   };
 }
 function exportOne(fmt){ if(S.cur) doExport([S.cur.id],fmt); }
+function exportSelectedCsv(){
+  var ids=filtered().filter(function(a){return S.selected.has(a.id);}).map(function(a){return a.id;});
+  if(!ids.length){ toast('请先勾选案例','或使用“清单CSV”导出当前筛选结果','!'); return; }
+  doExport(ids,'csv',{
+    title:'导出已选案例清单 '+ids.length+' 条',
+    filePrefix:'指导性案例已选清单',
+    dynamic:true
+  });
+}
+function exportFilteredCsv(){
+  var arr=filtered(), ids=arr.map(function(a){return a.id;});
+  if(!ids.length){ toast('当前没有可导出的案例','请调整搜索或筛选条件','!'); return; }
+  doExport(ids,'csv',{
+    title:'导出当前筛选清单 '+ids.length+' 条',
+    filePrefix:'指导性案例筛选清单',
+    dynamic:true
+  });
+}
+function exportFavoritesCsv(){
+  var ids=S.favs.map(function(x){return x.id;}).filter(function(id){return caseById(id);});
+  if(!ids.length){ toast('还没有收藏案例','先在阅读页收藏后再导出清单','!'); return; }
+  doExport(ids,'csv',{
+    title:'导出收藏案例清单 '+ids.length+' 条',
+    filePrefix:'指导性案例收藏清单',
+    dynamic:true
+  });
+}
 
 /* ---------- 动态案例通道：启动直连官网数据源，合并本地缓存 ---------- */
 var DATA_URLS=[
@@ -1068,7 +1485,9 @@ function switchTab(tab){
   $('toolrow').classList.toggle('hidden',!isList);
   $('pageDownloads').classList.toggle('hidden',tab!=='downloads');
   $('pageUpdate').classList.toggle('hidden',tab!=='update');
+  $('pageMine').classList.toggle('hidden',tab!=='mine');
   $('pageSettings').classList.remove('show');
+  if(tab==='mine') renderMine();
   if(tab==='all') S.cause='all';
   if(tab==='category') S.org='all';
   closeReader();
@@ -1171,9 +1590,43 @@ function bind(){
   $('reader').querySelector('[data-act="back"]').onclick=closeReader;
   $('rdPdf').onclick=function(){ exportOne('pdf'); };
   $('rdMd').onclick=function(){ exportOne('md'); };
+  $('rdFav').onclick=toggleCurrentFav;
+  $('rdNote').onclick=function(){
+    openNoteEditor(null,{quote:currentSelectionQuote(),pi:currentSelectionParagraph()});
+  };
+  $('rdBody').addEventListener('click',function(e){
+    var mark=e.target.closest('.rd-hl');
+    if(mark) openNoteEditor(mark.dataset.noteId);
+  });
+  $('reader').addEventListener('scroll',scheduleReaderProgress,{passive:true});
+  $('exportCsvBtn').onclick=exportFilteredCsv;
+  $('selCsv').onclick=exportSelectedCsv;
   $('selClear').onclick=function(){ S.selected.clear(); renderList(); renderSelbar(); };
   $('selPdf').onclick=function(){ doExport(null,'pdf'); };
   $('selMd').onclick=function(){ doExport(null,'md'); };
+  $('exportNotesBtn').onclick=downloadNotesMarkdown;
+  $('exportFavCsvBtn').onclick=exportFavoritesCsv;
+  $('backupExportBtn').onclick=downloadBackup;
+  $('backupImportBtn').onclick=function(){ $('backupFile').click(); };
+  $('backupFile').onchange=function(){
+    var file=this.files&&this.files[0];
+    if(file) readBackupFile(file);
+    this.value='';
+  };
+  $('favList').addEventListener('click',function(e){
+    var remove=e.target.closest('[data-remove-fav]');
+    if(remove){ e.stopPropagation(); removeFavorite(remove.dataset.removeFav); return; }
+    var open=e.target.closest('[data-open-case]');
+    if(open){ e.stopPropagation(); openReader(open.dataset.openCase); }
+  });
+  $('noteList').addEventListener('click',function(e){
+    var edit=e.target.closest('[data-edit-note]');
+    if(edit){ e.stopPropagation(); openNoteEditor(edit.dataset.editNote); return; }
+    var del=e.target.closest('[data-delete-note]');
+    if(del){ e.stopPropagation(); confirmDeleteNote(del.dataset.deleteNote); return; }
+    var open=e.target.closest('[data-open-case]');
+    if(open){ e.stopPropagation(); openReader(open.dataset.openCase); }
+  });
   $('modalX').onclick=closeModal;
   $('mask').onclick=function(e){ if(e.target===this) closeModal(); };
   $('toastX').onclick=function(){ $('toast').classList.remove('show'); };
