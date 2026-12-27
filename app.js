@@ -1516,7 +1516,7 @@ function renderDynamicExport(){
     {key:'最高检',short:'最高人民检察院',desc:'按当前同步数据实时生成'}
   ];
   return '<div class="card-sec"><div class="sec-h">动态全量导出 · 新增案例同步后自动包含</div>'+
-    '<div style="padding:0 16px 8px" class="dl-note">不使用固定篇数文件。每次导出均读取本机已同步的最新案例；若官网有新批次，请先在“更新”页同步。网页 PDF 使用系统打印并另存，不加载外部字体库；Word 生成为本地标准 DOCX。</div>'+
+    '<div style="padding:0 16px 8px" class="dl-note">不使用固定篇数文件。每次导出均读取本机已同步的最新案例；若官网有新批次，请先在“更新”页同步。网页 PDF 由前端直接生成并使用系统中文字体；长篇会分批下载，Word 生成为本地标准 DOCX。</div>'+
     orgs.map(function(o){
       var n=orgExportIds(o.key).length;
       var icon=o.key==='最高检'?'检':o.key==='最高法'?'法':'全';
@@ -2304,9 +2304,8 @@ function buildCSV(list){
   });
   return '\uFEFF'+rows.join('\r\n');
 }
-/* PDF 组件按需加载：点「下载 PDF」时才加载 jsPDF + 仿宋中文字库。
-   组件与字库均为静态文件：用 force-cache 复用浏览器缓存，首次下载后不再重复拉取；
-   带 30 秒超时，失败给出明确提示，不会无声卡在加载中。 */
+/* PDF 组件按需加载：只加载 jsPDF；中文使用浏览器/安卓系统字体渲染成高清页面，
+   不再下载数 MB 的自定义字库。 */
 var _pdfPromise=null;
 function loadPdfLib(onStage){
   if(_pdfPromise) return _pdfPromise;
@@ -2331,16 +2330,9 @@ function loadPdfLib(onStage){
       s.onerror=function(){ URL.revokeObjectURL(url); rej(new Error('PDF 组件执行失败')); };
       document.head.appendChild(s);
     }
-    function loadFont(cb){
-      if(window.__casesFontB64){ cb(); return; }
-      stage('加载仿宋字库…（首次约 3MB，之后秒开）');
-      fetchTO('vendor/font_fangsong.b64',60000).then(function(t){
-        window.__casesFontB64=t.trim(); cb();
-      }).catch(rej);
-    }
-    if(window.jspdf&&window.jspdf.jsPDF){ loadFont(res); return; }
+    if(window.jspdf&&window.jspdf.jsPDF){ res(); return; }
     stage('加载 PDF 组件…');
-    fetchTO('vendor/jspdf.umd.min.js',30000).then(function(code){ runCode(code,function(){ loadFont(res); }); }).catch(rej);
+    fetchTO('vendor/jspdf.umd.min.js',30000).then(function(code){ runCode(code,res); }).catch(rej);
   });
   _pdfPromise=promise;
   promise.catch(function(){ if(_pdfPromise===promise) _pdfPromise=null; });
@@ -2355,45 +2347,65 @@ async function exportPDF(list,title,ok,fail,token){
       if(b&&b.disabled) b.textContent=t;
     });
     var Ctor=(window.jspdf&&window.jspdf.jsPDF)||window.jsPDF;
-    var doc=new Ctor({orientation:'portrait',unit:'mm',format:'a4'});
-    var FN='fangsong', b64=window.__casesFontB64;
-    doc.addFileToVFS(FN+'.ttf',b64); doc.addFont(FN+'.ttf',FN,'normal'); doc.setFont(FN,'normal');
-    var PW=210,PH=297,ML=28,MR=26,MT=37,MB=35,CW=PW-ML-MR,BOTTOM=PH-MB;
-    var lh=28/72*25.4, cap=Math.floor((BOTTOM-MT)/lh);
-    var y=MT, used=0;
-    function pageNo(){
-      var n=doc.getNumberOfPages();
-      for(var p=1;p<=n;p++){ doc.setPage(p); doc.setFont(FN,'normal'); doc.setFontSize(10.5);
-        doc.text('— '+p+' —',PW/2,PH-16,{align:'center'}); }
+    var doc=new Ctor({orientation:'portrait',unit:'pt',format:'a4'});
+    var PW=595.28,PH=841.89,ML=28*72/25.4,MR=26*72/25.4,MT=37*72/25.4,MB=35*72/25.4;
+    var CW=PW-ML-MR,BOTTOM=PH-MB;
+    var lh=28; /* 14pt 正文的固定行距 */
+    var DPI=144, SCALE=DPI/72;
+    var canvas=document.createElement('canvas');
+    canvas.width=Math.round(PW*SCALE); canvas.height=Math.round(PH*SCALE);
+    var ctx=canvas.getContext('2d');
+    var SONG='"SimSun","Songti SC","Noto Serif CJK SC","Source Han Serif SC",serif';
+    var HEI='"SimHei","Microsoft YaHei","Noto Sans CJK SC",sans-serif';
+    var y=MT, used=0, pageIndex=1;
+    function fontOf(size,bold){ return (bold?'700 ':'400 ')+size+'px '+(bold?HEI:SONG); }
+    function paintPageNo(){
+      ctx.font=fontOf(10.5,false); ctx.fillStyle='#333333'; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+      ctx.fillText('— '+pageIndex+' —',PW/2,PH-45.35);
     }
-    function nextPage(){ doc.addPage(); y=MT; used=0; }
+    function flushPage(){
+      paintPageNo();
+      var image=canvas.toDataURL('image/jpeg',0.92);
+      if(pageIndex>1) doc.addPage();
+      doc.addImage(image,'JPEG',0,0,PW,PH);
+    }
+    function startPage(){
+      ctx.setTransform(SCALE,0,0,SCALE,0,0);
+      ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,PW,PH);
+      ctx.textBaseline='alphabetic'; ctx.textAlign='left';
+      y=MT;
+    }
+    function nextPage(){ flushPage(); pageIndex++; startPage(); }
+    startPage();
     /* 中文公文排版：英文/数字整词不拆断 + 行首行尾禁则 + 两端对齐（词间匀隙） */
     var NO_LEAD="），。、；：！？％‰》」』”’…,.:;!?%)>";
     var NO_TRAIL="（《「『“‘([{";
     function tokenize(text){
       var toks=[],m,re=/([A-Za-z0-9][A-Za-z0-9.\-_/&’']*)|[\s\S]/g;
+      text=String(text||'').replace(/\r/g,'').replace(/\n+/g,' ');
       while((m=re.exec(text))) toks.push(m[0]);
       return toks;
     }
-    function measure(toks,size){
-      doc.setFontSize(size);
+    function measure(toks,size,bold){
+      ctx.font=fontOf(size,bold);
       var w=0;
-      toks.forEach(function(t){ w+=doc.getTextWidth(t); });
+      toks.forEach(function(t){ w+=ctx.measureText(t).width; });
       return w;
     }
-    function wrapBody(text,size,indent){
-      doc.setFontSize(size);
+    function wrapBody(text,size,indent,bold){
       var toks=tokenize((indent?'　　':'')+text);
       var lines=[],cur=[],w=0;
-      function flush(){ if(cur.length){ lines.push({toks:cur,w:measure(cur,size)}); cur=[]; } }
+      function flush(){ if(cur.length){ lines.push({toks:cur,w:measure(cur,size,bold)}); cur=[]; } }
       for(var i=0;i<toks.length;i++){
-        var t=toks[i],tw=doc.getTextWidth(t);
+        var t=toks[i];
+        ctx.font=fontOf(size,bold);
+        var tw=ctx.measureText(t).width;
         if(cur.length===0||w+tw<=CW){ cur.push(t); w+=tw; continue; }
         if(NO_LEAD.indexOf(t)>=0){ cur.push(t); w+=tw; continue; } /* 行首禁则：标点挤入本行 */
         var carry=[];
         while(cur.length&&NO_TRAIL.indexOf(cur[cur.length-1])>=0){ carry.unshift(cur.pop()); }
         flush();
-        cur=carry.concat([t]); w=measure(cur,size);
+        cur=carry.concat([t]); w=measure(cur,size,bold);
       }
       flush();
       return lines;
@@ -2407,45 +2419,45 @@ async function exportPDF(list,title,ok,fail,token){
       if(lines.length>=2&&y>MT+0.5&&remaining<2) nextPage();
     }
     function ensureHeadingWithBody(heading,nextText,size){
-      var headingLines=wrapBody(heading,size,false).length;
+      var headingLines=wrapBody(heading,size,false,true).length;
       var keep=0;
-      if(nextText) keep=Math.min(2,wrapBody(nextText,size,true).length);
+      if(nextText) keep=Math.min(2,wrapBody(nextText,size,true,false).length);
       if(y+(headingLines+keep)*lh>BOTTOM+0.15) nextPage();
     }
-    function drawTokLine(line,size,mode){ /* mode: justify | left | center */
+    function drawTokLine(line,size,mode,bold){ /* mode: justify | left | center */
       if(yWouldOverflow(lh)) nextPage();
-      doc.setFontSize(size);
+      ctx.font=fontOf(size,bold); ctx.fillStyle='#000000'; ctx.textAlign='left';
       var toks=line.toks,w=line.w,gap=0,x=ML;
       if(mode==='justify'&&toks.length>1) gap=(CW-w)/(toks.length-1); /* 两端对齐：仅词间加隙，不断英文词 */
       if(mode==='center') x=ML+(CW-w)/2;
       toks.forEach(function(t){
-        doc.text(t,x,y);
-        x+=doc.getTextWidth(t)+gap;
+        ctx.fillText(t,x,y);
+        x+=ctx.measureText(t).width+gap;
       });
       y+=lh; used++;
     }
-    function putLine(text,size,mode){
-      wrapBody(text,size,false).forEach(function(l){ drawTokLine(l,size,mode); });
+    function putLine(text,size,mode,bold){
+      wrapBody(text,size,false,bold).forEach(function(l){ drawTokLine(l,size,mode,bold); });
     }
     function putBody(text,size){
-      var ls=wrapBody(text,size,true);
+      var ls=wrapBody(text,size,true,false);
       ensureParagraphStart(ls);
-      ls.forEach(function(l,i){ drawTokLine(l,size,i<ls.length-1?'justify':'left'); });
+      ls.forEach(function(l,i){ drawTokLine(l,size,i<ls.length-1?'justify':'left',false); });
     }
-    putLine(title,22,'center'); y+=lh*0.6; used+=0.6;
+    putLine(title,22,'center',true); y+=lh*0.6; used+=0.6;
     for(var idx=0; idx<list.length; idx++){
       if(token&&token.cancelled) throw new Error('EXPORT_CANCELLED');
       var a=list[idx];
       if(idx>0) nextPage();
       var titleText=a.label+'　'+a.title;
       var metaText=a.source+(a.date?'　'+a.date:'');
-      var titleLines=wrapBody(titleText,15,false).length;
-      var metaLines=metaText?wrapBody(metaText,10.5,false).length:0;
+      var titleLines=wrapBody(titleText,15,false,true).length;
+      var metaLines=metaText?wrapBody(metaText,10.5,false,false).length:0;
       if(y+(titleLines+metaLines)*lh+lh>BOTTOM+0.15) nextPage();
-      putLine(titleText,15,'center');
+      putLine(titleText,15,'center',true);
       y+=lh*0.6; used+=0.6;
       if(metaText){
-        putLine(metaText,10.5,'center');
+        putLine(metaText,10.5,'center',false);
         y+=lh*0.4; used+=0.4;
       }
       var paragraphs=a.paragraphs||[];
@@ -2458,13 +2470,13 @@ async function exportPDF(list,title,ok,fail,token){
             }
           }
           ensureHeadingWithBody(p,nextBody,14);
-          putLine(p,14,'left');
+          putLine(p,14,'left',true);
         }else putBody(p,14);
       });
       if(idx%1===0) await yieldToUi();
     }
     if(token&&token.cancelled) throw new Error('EXPORT_CANCELLED');
-    pageNo();
+    flushPage();
     ok(doc);
   }catch(e){
     if(e&&e.message==='EXPORT_CANCELLED'){ fail('EXPORT_CANCELLED'); return; }
@@ -2514,16 +2526,26 @@ async function exportPdfBatches(ids,opts){
       var chunk=allList.slice(start,end);
       $('batchProgress').textContent='正在生成第 '+(bi+1)+'/'+total+' 批：第 '+(start+1)+'—'+end+' 篇';
       var title=base+'_第'+(bi+1)+'批_'+(start+1)+'-'+end+'篇';
-      var doc=await new Promise(function(resolve,reject){
-        exportPDF(chunk,title,resolve,reject,token);
-      });
+      var doc, blob, fileName, pdfFailed=false;
+      try{
+        doc=await new Promise(function(resolve,reject){
+          exportPDF(chunk,title,resolve,reject,token);
+        });
+        if(token.cancelled) break;
+        blob=doc.output('blob');
+        fileName=ensureFileExt(title,'pdf');
+      }catch(pdfErr){
+        if(token.cancelled||(pdfErr&&pdfErr.message==='EXPORT_CANCELLED')) throw pdfErr;
+        pdfFailed=true;
+        clog('第'+(bi+1)+'批 PDF 失败，改用 Word：'+((pdfErr&&pdfErr.message)||String(pdfErr)));
+        blob=buildDocxBlob(chunk,title);
+        fileName=ensureFileExt(title+'_PDF备用Word版','docx');
+      }
       if(token.cancelled) break;
-      var blob=doc.output('blob');
-      var fileName=ensureFileExt(title,'pdf');
       var regen=Object.assign({},opts.regen||{},{ids:chunk.map(function(a){return a.id;}),fmt:'pdf',title:title});
-      dlRecord(fileName,blob.size||0,'分批PDF导出',regen,fileName,{
-        org:opts.org||'',fmt:'pdf',dynamic:opts.dynamic!==false,count:chunk.length,
-        scope:'batch',batch:bi+1,status:'saving'
+      dlRecord(fileName,blob.size||0,pdfFailed?'分批Word兜底导出':'分批PDF导出',regen,fileName,{
+        org:opts.org||'',fmt:pdfFailed?'docx':'pdf',dynamic:opts.dynamic!==false,count:chunk.length,
+        scope:'batch',batch:bi+1,status:'saving',pdfFallback:pdfFailed
       });
       try{
         await downloadBlob(blob,fileName);
@@ -2569,7 +2591,18 @@ async function exportPdfDirect(list,fileName,title,meta){
     return blob;
   }catch(err){
     activePdfExport=null;
-    throw err;
+    if(err&&err.message==='EXPORT_CANCELLED') throw err;
+    clog('PDF 生成失败，改为生成 DOCX：'+((err&&err.message)||String(err)));
+    var docxBlob=buildDocxBlob(list,title);
+    var docxName=ensureFileExt(stripExt(fileName)+'_PDF备用Word版','docx');
+    var docxMeta=Object.assign({},meta,{
+      fmt:'docx',count:list.length,pdfFallback:true,
+      regen:Object.assign({},meta.regen||{},{fmt:'docx'})
+    });
+    closeModal();
+    finishGeneratedExport(docxBlob,docxName,docxBlob.size,docxMeta);
+    toast('PDF 组件失败，已改为保存 Word','Word 可直接打开，也可另存为 PDF','!');
+    return docxBlob;
   }
 }
 function reexportRecord(regen){
@@ -2701,7 +2734,7 @@ function doExport(ids,fmt,opts){
     ? (nativeDocxReady
       ? '<div class="env-tip ok">✓ 安卓 Word 导出：生成后直接保存到下载目录；若原生 Word 生成失败，会改用本地 DOCX/兼容文档兜底。</div>'
       : '<div class="env-tip warn">当前安卓壳未提供原生 Word 生成，将使用网页本地 DOCX 生成；若文件无法保存，请改用 MD 或分享保存。</div>')
-    : '<div class="env-tip ok">✓ PDF 由前端 jsPDF 直接生成 A4 文件；生成后会下载，并可在弹出的文件操作窗中打开、保存或分享。首次生成需加载约 6MB 中文字体，之后会缓存。</div>';
+    : '<div class="env-tip ok">✓ PDF 由前端直接生成 A4 文件，使用系统中文字体，不下载字库；生成后自动下载，并可在文件操作窗打开、保存或分享。</div>';
   var largeWarn=(n>=100)?'<div class="env-tip warn">本次为长篇导出：PDF/Word 排版可能耗时较长；如遇卡顿，可先导出 Markdown，或按机关、筛选结果分批导出。</div>':'';
   var stamp=nowStr().replace(/[- :]/g,'');
   var defaultBase=(opts.filePrefix||'指导性案例库')+'_'+stamp+'_'+n+'篇';
