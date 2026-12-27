@@ -22,11 +22,11 @@ function saveFavs(){ try{localStorage.setItem('gc_favs',JSON.stringify(favs));}c
 var ONLINE_BASE = 'https://a7d1a7ffc4bcad809.app.workbuddy.host/data/';
 var ONLINE_Q = 'sharecode=QCMERYJJSL';
 var UPDATE = {
-  // 数据分发端点：优先在线版（带 sharecode），回退 jsDelivr / GitHub raw
-  // 元素可为字符串或 {url, q}；可由 window.__UPDATE_BASE__ 覆盖（便于自托管/测试）
+  // 数据分发端点：优先 GitHub 仓库稳定源（jsDelivr CDN，随仓库自动更新、不受沙箱域名漂移影响），
+  // 回退在线版（带 sharecode）与 GitHub raw；元素可为字符串或 {url, q}，可由 window.__UPDATE_BASE__ 覆盖
   base: window.__UPDATE_BASE__ || [
-    { url: ONLINE_BASE, q: ONLINE_Q },
     'https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases-mobile@master/data/',
+    { url: ONLINE_BASE, q: ONLINE_Q },
     'https://raw.githubusercontent.com/pingan-sudong/guiding-cases-mobile/master/data/'
   ],
   lsBuild: 'gc_build', lsDate: 'gc_date', lsDelta: 'gc_delta',
