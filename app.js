@@ -378,8 +378,8 @@ function exportOne(fmt){ if(S.cur) doExport([S.cur.id],fmt); }
 /* ---------- 动态案例通道：启动直连官网数据源，合并本地缓存 ---------- */
 var DATA_URLS=[
   'data.js',
-  'https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases@main/data.js',
-  'https://pingan-sudong.github.io/guiding-cases/data.js'
+  'https://pingan-sudong.github.io/guiding-cases-mobile/data.js',
+  'https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases-mobile@gh-pages/data.js'
 ];
 function nativeHttp(){
   var C=window.Capacitor;
