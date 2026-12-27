@@ -419,7 +419,7 @@ function renderDynamicExport(){
         '<div class="dl-ic">'+icon+'</div>'+
         '<div class="dl-info"><div class="n">'+esc(o.short)+' · '+n+' 篇</div>'+
         '<div class="p">'+esc(o.desc)+'</div>'+
-        '<div class="s">MD 适合存档/导入笔记；PDF 为 A4 公文排版</div></div>'+
+        '<div class="s export-format">MD 可存档导入；PDF 公文排版</div></div>'+
         '<div class="dl-actions">'+
           '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="md">导出 MD</button>'+
           '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="pdf">导出 PDF</button>'+
@@ -443,7 +443,7 @@ function renderDownloads(){
   }
   var pathHint='<div class="dl-path">'+
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>'+
-    '<div><b>文件保存在哪里？</b><br>手机「下载 / Download」目录；也可点记录中的“分享”，交给 WPS、PDF 阅读器或文件管理打开。</div>'+
+    '<div><b>保存位置：</b>手机「下载 / Download」目录；也可点“分享”交给 WPS、PDF 阅读器或文件管理。</div>'+
     '</div>';
   var html=pathHint+renderDynamicExport();
   html+='<div class="card-sec"><div class="sec-h">离线静态快照 · 首次打包文件</div>'+
