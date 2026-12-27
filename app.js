@@ -5,6 +5,149 @@
 (function(){
 'use strict';
 var $ = function(id){ return document.getElementById(id); };
+
+/* 安卓原生文件桥：保存文本/二进制、下载远程文件、打开、删除、列出下载目录。
+ * 新壳回调统一为 window.__gcFileCallback(id, json)；旧 GCNative 同步/Promise 接口做兼容。 */
+var GCFile = (function(){
+  var seq = 0, callbacks = {};
+  var MIME = {
+    pdf:'application/pdf', md:'text/markdown;charset=utf-8', csv:'text/csv;charset=utf-8',
+    json:'application/json;charset=utf-8', txt:'text/plain;charset=utf-8', html:'text/html;charset=utf-8'
+  };
+  function extOf(name){ var m=/\.([a-z0-9]{1,8})$/i.exec(String(name||'')); return m?m[1].toLowerCase():''; }
+  function mimeOf(name, fallback){ return MIME[extOf(name)] || fallback || 'application/octet-stream'; }
+  function isTextMime(mime, name){
+    var e=extOf(name);
+    return /^(text\/|application\/(json|csv|markdown|x-web-sequence))/i.test(mime||'') ||
+      ['md','csv','json','txt','html'].indexOf(e)>=0;
+  }
+  function normalize(v){
+    if(v && typeof v==='object'){
+      if(typeof v.ok==='boolean') return v;
+      return Object.assign({ok:true},v);
+    }
+    return {ok:true, result:v};
+  }
+  function fail(id, msg){
+    var cb=callbacks[id]; if(!cb) return;
+    clearTimeout(cb.timer); delete callbacks[id];
+    cb.reject(new Error(msg||'原生文件操作失败'));
+  }
+  window.__gcFileCallback=function(id, json){
+    var cb=callbacks[id]; if(!cb) return;
+    clearTimeout(cb.timer); delete callbacks[id];
+    var res;
+    try{ res=normalize(JSON.parse(json||'{}')); }
+    catch(e){ res={ok:false,msg:'原生返回结果解析失败'}; }
+    if(res.ok) cb.resolve(res); else cb.reject(new Error(res.msg||res.message||'原生文件操作失败'));
+  };
+  function native(){ return window.GCFile || window.GCNative || window.AndroidDownload || null; }
+  function hasMethod(names){
+    var b=native(); if(!b) return null;
+    for(var i=0;i<names.length;i++){ if(typeof b[names[i]]==='function') return names[i]; }
+    return null;
+  }
+  function invoke(method, args, timeout){
+    return new Promise(function(resolve,reject){
+      var b=native();
+      if(!b || typeof b[method]!=='function'){ reject(new Error('当前安卓版本不支持该文件操作：'+method)); return; }
+      var id='gcfile_'+(++seq)+'_'+Date.now().toString(36);
+      var timer=timeout===0?null:setTimeout(function(){
+        delete callbacks[id]; reject(new Error('操作超时，请检查文件权限或存储空间'));
+      }, timeout||30000);
+      callbacks[id]={resolve:resolve,reject:reject,timer:timer};
+      var fn=b[method], arity=fn.length;
+      try{
+        if(arity>=(args.length+1)){
+          fn.apply(b, args.concat([id]));
+        }else{
+          var ret=fn.apply(b,args);
+          clearTimeout(timer); delete callbacks[id];
+          if(ret && typeof ret.then==='function'){
+            ret.then(function(v){ resolve(normalize(v)); },function(e){ reject(e instanceof Error?e:new Error(String(e))); });
+          }else resolve(normalize(ret));
+        }
+      }catch(e){
+        clearTimeout(timer); delete callbacks[id];
+        reject(e instanceof Error?e:new Error(String(e)));
+      }
+    });
+  }
+  function readAs(blob, asDataUrl){
+    return new Promise(function(resolve,reject){
+      var fr=new FileReader();
+      fr.onload=function(){ resolve(fr.result); };
+      fr.onerror=function(){ reject(new Error('读取本地文件失败')); };
+      if(asDataUrl) fr.readAsDataURL(blob); else fr.readAsText(blob);
+    });
+  }
+  function saveText(name, text, mime){
+    var m=hasMethod(['saveText','saveFile']);
+    if(m==='saveText') return invoke('saveText',[name,String(text),mime||mimeOf(name)],60000);
+    if(m==='saveFile') return invoke('saveFile',[name,String(text),mime||mimeOf(name)],60000);
+    return Promise.reject(new Error('当前安卓版本不支持保存文本文件'));
+  }
+  function saveBase64(name, base64, mime){
+    var m=hasMethod(['saveBase64','saveFile','savePdf']);
+    if(m==='saveBase64') return invoke('saveBase64',[name,String(base64),mime||mimeOf(name)],120000);
+    if(m==='saveFile') return invoke('saveFile',[name,String(base64),mime||mimeOf(name)],120000);
+    if(m==='savePdf' && /pdf/i.test(mime||name)) return invoke('savePdf',[name,String(base64)],120000);
+    return Promise.reject(new Error('当前安卓版本不支持保存二进制文件'));
+  }
+  function saveBlob(blob, name){
+    var mime=(blob&&blob.type)||mimeOf(name);
+    if(!blob) return Promise.reject(new Error('文件内容为空'));
+    if(isTextMime(mime,name)){
+      return blob.text().then(function(text){ return saveText(name,text,mime); });
+    }
+    return readAs(blob,true).then(function(dataUrl){
+      var b64=String(dataUrl).indexOf(',')>=0?String(dataUrl).split(',').slice(1).join(','):String(dataUrl);
+      return saveBase64(name,b64,mime);
+    });
+  }
+  function saveUrl(url,name,mime){
+    var m=hasMethod(['saveUrl','downloadUrl','downloadFile','downloadAll']);
+    if(!m) return Promise.reject(new Error('当前安卓版本不支持下载远程文件'));
+    if(m==='saveUrl') return invoke('saveUrl',[url,name,mime||mimeOf(name)],0);
+    if(m==='downloadUrl') return invoke('downloadUrl',[url,name,mime||mimeOf(name)],0);
+    if(m==='downloadFile') return invoke('downloadFile',[url,name,mime||mimeOf(name)],0);
+    if(m==='downloadAll') return invoke('downloadAll',[name,url],0);
+    return Promise.reject(new Error('下载接口不可用'));
+  }
+  function open(target,mime,name){
+    var m=hasMethod(['openFile','openDownload','openPdf','openUrl']);
+    if(!m) return Promise.reject(new Error('当前安卓版本不支持打开文件'));
+    if(m==='openFile') return invoke('openFile',[target,mime||mimeOf(name),name||''],30000);
+    if(m==='openPdf') return invoke('openPdf',[target,name||''],30000);
+    if(m==='openUrl') return invoke('openUrl',[target,mime||mimeOf(name),name||''],30000);
+    return invoke('openDownload',[name||target],30000);
+  }
+  function remove(target,name){
+    var m=hasMethod(['deleteFile','deleteDownloadFile','removeDownloadFile']);
+    if(!m) return Promise.reject(new Error('当前安卓版本不支持删除系统文件'));
+    if(m==='deleteFile') return invoke('deleteFile',[target,name||''],30000);
+    if(m==='deleteDownloadFile') return invoke('deleteDownloadFile',[target,name||''],30000);
+    return invoke('removeDownloadFile',[name||target],30000);
+  }
+  function list(){
+    var m=hasMethod(['listFiles','listDownloads','getDownloadFiles']);
+    if(!m) return Promise.reject(new Error('当前安卓版本不支持列出下载文件'));
+    return invoke(m,[],20000).then(function(r){
+      var files=r.files||r.items||r.data||(Array.isArray(r)?r:[]);
+      return Array.isArray(files)?files:[];
+    });
+  }
+  function supported(){
+    return !!(native() && (hasMethod(['saveText','saveBase64','saveUrl','saveFile','savePdf']) ||
+      hasMethod(['deleteFile','deleteDownloadFile']) || hasMethod(['openFile','openDownload'])));
+  }
+  return {
+    supported:supported(), mimeFor:mimeOf, isText:isTextMime,
+    saveText:saveText, saveBlob:saveBlob, saveUrl:saveUrl,
+    open:open, remove:remove, list:list, invoke:invoke
+  };
+})();
+
 var LS = {
   get:function(k,d){ try{ var v=localStorage.getItem(k); return v===null?d:JSON.parse(v); }catch(e){ return d; } },
   set:function(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); return true; }catch(e){ return false; } }
@@ -440,8 +583,32 @@ function downloadNotesMarkdown(){
   var name='指导性案例批注_'+nowStr().replace(/[- :]/g,'')+'.md';
   var blob=new Blob([buildNotesMarkdown()],{type:'text/markdown;charset=utf-8'});
   rememberBlob(name,blob);
-  dlRecord(name,blob.size,'批注导出',null,name,{fmt:'md'});
+  dlRecord(name,blob.size,'批注导出',null,name,{fmt:'md',scope:'notes'});
   shareOrDownload(blob,name);
+}
+function downloadFavoritesMarkdown(){
+  var list=S.favs.map(function(x){return caseById(x.id);}).filter(Boolean);
+  if(!list.length){ toast('还没有收藏案例','先在阅读页收藏后再导出 Markdown','!'); return; }
+  var name='指导性案例收藏_'+nowStr().replace(/[- :]/g,'')+'_'+list.length+'篇.md';
+  var md=buildMD(list,'收藏案例 '+list.length+' 篇');
+  var blob=new Blob([md],{type:'text/markdown;charset=utf-8'});
+  rememberBlob(name,blob);
+  dlRecord(name,blob.size,'收藏导出',null,name,{fmt:'md',scope:'favorites'});
+  shareOrDownload(blob,name);
+}
+function clearAllFavorites(){
+  if(!S.favs.length){ toast('当前没有收藏记录','','✓'); return; }
+  openModal('<h3>清空全部收藏？</h3>'+
+    '<p class="sub">将删除本机收藏列表中的 '+S.favs.length+' 条记录。已经导出的 CSV、Markdown 文件不会被删除；如需删除文件，请到“下载”页操作。</p>'+
+    '<div class="m-actions"><button class="ghost" id="favClearCancel">取消</button>'+
+    '<button class="go" id="favClearOk" style="background:#b42318">清空收藏</button></div>');
+  $('favClearCancel').onclick=closeModal;
+  $('favClearOk').onclick=function(){
+    if(!saveFavs([])) return;
+    closeModal();
+    renderMine(); renderList(); renderSelbar();
+    toast('收藏已清空','已导出的文件仍保留在下载记录中','✓');
+  };
 }
 var BACKUP_KEYS=[
   FAV_KEY,NOTE_KEY,PROGRESS_KEY,DL_KEY,EXPORT_SOURCE_KEY,
@@ -552,13 +719,28 @@ function dlRecord(name,size,src,regen,alias,extra){
   renderDownloads();
 }
 function dlAlias(name){ var x=dlHist().filter(function(y){return y.name===name;})[0]; return (x&&x.alias)||''; }
+function absUrl(url){
+  try{ return new URL(url, location.href).href; }catch(e){ return url; }
+}
+function patchDlRecord(name,patch){
+  var h=dlHist(), found=false;
+  h.forEach(function(x){
+    if(x.name===name || x.alias===name){ Object.assign(x,patch||{}); found=true; }
+  });
+  if(found){ LS.set(DL_KEY,h); }
+  return found;
+}
+function upsertDlRecord(name,size,src,regen,alias,extra){
+  if(!dlHas(name)) dlRecord(name,size,src,regen,alias,extra);
+  else patchDlRecord(name,Object.assign({size:size||0,src:src||''},extra||{}));
+}
 function dlRename(name,alias){
   var h=dlHist();
   h.forEach(function(x){ if(x.name===name) x.alias=alias; });
   LS.set(DL_KEY,h);
   renderDownloads();
 }
-function removeDownloadRecord(name,deleteOriginal){
+function removeDownloadRecord(name,deleteOriginal,nativeResult){
   LS.set(DL_KEY,dlHist().filter(function(y){return y.name!==name;}));
   if(liveUrls[name]){
     URL.revokeObjectURL(liveUrls[name]);
@@ -567,43 +749,54 @@ function removeDownloadRecord(name,deleteOriginal){
   }
   closeModal();
   renderDownloads();
-  toast(deleteOriginal?'记录和原文件已删除':'导出记录已删除',
-    deleteOriginal?'':'手机下载目录中的原文件仍需手动删除','✓');
+  var missingOriginal=deleteOriginal&&nativeResult&&nativeResult.deleted===false;
+  toast(
+    missingOriginal?'导出记录已删除，未找到原文件':(deleteOriginal?'记录和原文件已删除':'导出记录已删除'),
+    missingOriginal?(nativeResult.msg||'下载目录中没有可删除的同名文件；如曾手动移动或重命名，请在系统文件管理中处理。')
+      :(deleteOriginal?'':'手机下载目录中的原文件仍保留；可再次选择“同时删除原文件”。'),
+    '✓'
+  );
 }
 function nativeDeleteDownloadFile(x){
+  var target=x.uri||x.path||x.nativePath||x.file||x.name;
+  if(!target) return Promise.reject(new Error('未找到原文件路径'));
+  if(GCFile.supported && GCFile.remove){
+    return GCFile.remove(target,x.alias||x.name);
+  }
   if(window.GCNative&&typeof window.GCNative.deleteDownloadFile==='function'){
     return Promise.resolve(window.GCNative.deleteDownloadFile(x.file||x.name,x.alias||x.name));
   }
-  return Promise.reject(new Error('当前网页不支持直接删除系统下载文件'));
+  return Promise.reject(new Error('当前安卓版本不支持直接删除系统下载文件'));
 }
-function deleteDownloadRecord(name){
-  var x=dlHist().filter(function(y){return y.name===name;})[0]||{};
+function deleteDownloadRecord(name,preset){
+  var x=dlHist().filter(function(y){return y.name===name;})[0]||Object.assign({name:name},preset||{});
   var label=x.alias||name;
-  var nativeSupported=!!(window.GCNative&&typeof window.GCNative.deleteDownloadFile==='function');
-  var mode='record';
+  var nativeSupported=!!(GCFile.supported || (window.GCNative&&typeof window.GCNative.deleteDownloadFile==='function'));
+  var hasOriginal=!!(x.uri||x.path||x.nativePath||x.file||x.name);
+  var mode=(nativeSupported&&hasOriginal)?'file':'record';
   openModal('<h3>删除「'+esc(label)+'」？</h3>'+
     '<p class="sub">请选择只删除本页记录，还是同时处理手机中的原文件。</p>'+
-    '<div class="del-choice sel" data-del-choice="record">'+
-      '<input type="radio" name="delMode" value="record" checked>'+
+    '<div class="del-choice'+(mode==='record'?' sel':'')+'" data-del-choice="record">'+
+      '<input type="radio" name="delMode" value="record"'+(mode==='record'?' checked':'')+'>'+
       '<span><div class="dt">仅删除导出记录</div>'+
       '<div class="dd">保留手机下载目录中的原文件；当前页面保留的临时内容会被释放。</div></span>'+
     '</div>'+
     '<div class="del-choice'+(nativeSupported?'':' disabled')+'" data-del-choice="file"'+(nativeSupported?'':' aria-disabled="true"')+'>'+
-      '<input type="radio" name="delMode" value="file"'+(nativeSupported?'':' disabled')+'>'+
-      '<span><div class="dt">同时删除原文件'+(nativeSupported?'':'<em class="tag">网页暂不支持</em>')+'</div>'+
+      '<input type="radio" name="delMode" value="file"'+(nativeSupported?'':' disabled')+(mode==='file'?' checked':'')+'>'+
+      '<span><div class="dt">同时删除原文件'+(nativeSupported?'':'<em class="tag">当前版本不支持</em>')+'</div>'+
       '<div class="dd">'+(nativeSupported
-        ?'删除手机下载目录中的文件；若系统要求授权或删除失败，将保留导出记录并提示重试。'
-        :'普通网页不能直接删除系统下载目录中的文件。请在文件管理器或系统下载管理中删除；后续安卓 APP 可在用户确认并授权后提供此选项。')+
+        ?'删除手机下载目录中的文件；若系统要求确认删除或授权，将按系统提示完成。删除失败时会保留导出记录。'
+        :'普通网页不能直接删除系统下载目录中的文件。请在文件管理器或系统下载管理中删除；安装新版安卓壳后可由系统授权删除。')+
       '</div></span>'+
     '</div>'+
     '<div class="m-actions"><button class="ghost" id="delCancel">取消</button>'+
-      '<button class="go" id="delOk">删除记录</button></div>');
+      '<button class="go" id="delOk">'+(mode==='file'?'删除记录和原文件':'删除记录')+'</button></div>');
   $('delCancel').onclick=closeModal;
   Array.prototype.forEach.call($('modalBody').querySelectorAll('[data-del-choice]'),function(card){
     card.onclick=function(e){
       if(card.classList.contains('disabled')){
         e.preventDefault();
-        toast('网页不能删除下载目录文件','请在文件管理器或系统下载管理中操作；安卓 APP 可提供授权删除。','!');
+        toast('当前版本不能删除下载目录文件','请在文件管理器或系统下载管理中操作；新版安卓壳支持系统删除确认。','!');
         return;
       }
       mode=card.dataset.delChoice;
@@ -619,11 +812,15 @@ function deleteDownloadRecord(name){
     if(mode!=='file'){ removeDownloadRecord(name,false); return; }
     var btn=$('delOk');
     btn.disabled=true;
-    nativeDeleteDownloadFile(x).then(function(){
-      removeDownloadRecord(name,true);
+    btn.textContent='正在删除…';
+    nativeDeleteDownloadFile(x).then(function(res){
+      if(res&&res.ok===false) throw new Error(res.msg||'删除失败');
+      removeDownloadRecord(name,true,res);
+      renderNativeFiles();
     }).catch(function(err){
       btn.disabled=false;
-      toast('原文件删除失败','导出记录未删除；请在文件管理器中手动删除，或检查系统授权。'+(err&&err.message?'（'+err.message+'）':''),'!');
+      btn.textContent='删除记录和原文件';
+      toast('原文件删除失败','导出记录未删除；请按系统提示授权，或在文件管理器中手动删除。'+(err&&err.message?'（'+err.message+'）':''),'!');
     });
   };
 }
@@ -636,7 +833,31 @@ function rememberBlob(name,blob){
   liveBlobs[name]=blob;
   liveUrls[name]=URL.createObjectURL(blob);
 }
+function persistSavedBlob(name,blob,res){
+  var extra={
+    uri:res&&res.uri?res.uri:'', path:res&&(res.path||res.file)?(res.path||res.file):'',
+    nativePath:res&&res.path?res.path:'', mime:(blob&&blob.type)||GCFile.mimeFor(name),
+    size:(res&&res.size)||(blob&&blob.size)||0, status:'saved'
+  };
+  var existing=dlHist().filter(function(x){return x.name===name||x.alias===name;})[0];
+  if(existing) patchDlRecord(existing.name,extra);
+  else dlRecord(name,extra.size,'本机导出',null,name,extra);
+}
 function downloadBlob(blob,name){
+  if(GCFile.supported){
+    GCFile.saveBlob(blob,name).then(function(res){
+      persistSavedBlob(name,blob,res);
+      renderDownloads();
+      toast('已保存到下载目录',name+' · 可在下载记录或“本机下载目录”打开','✓');
+    }).catch(function(err){
+      fallbackBrowserDownload(blob,name);
+      toast('已改用浏览器下载',(err&&err.message?err.message+'；':'')+'若未弹出，请检查下载权限','!');
+    });
+    return;
+  }
+  fallbackBrowserDownload(blob,name);
+}
+function fallbackBrowserDownload(blob,name){
   var url=URL.createObjectURL(blob), a=document.createElement('a');
   a.href=url; a.download=name; document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(function(){ URL.revokeObjectURL(url); },15000);
@@ -735,69 +956,208 @@ async function shareOrDownload(blob,name){
   /* 不自动下载旧文件名：先让用户确认/修改名称，再保存或分享，避免改名后产生重复旧文件。 */
   showBlobActions(name,blob);
 }
+function saveRemoteToNative(url,name,mime,size,meta){
+  meta=meta||{};
+  var abs=absUrl(url);
+  if(GCFile.supported){
+    toast('正在下载文件','大文件由系统下载器保存，不再读入网页内存','');
+    return GCFile.saveUrl(abs,name,mime).then(function(res){
+      var patch={
+        uri:res.uri||'', path:res.path||res.file||'', nativePath:res.path||'',
+        size:res.size||size||0, mime:res.mime||mime, status:'saved', url:abs
+      };
+      if(dlHas(name)) patchDlRecord(name,patch);
+      else dlRecord(name,size||res.size||0,meta.src||'官网文件',meta.regen,name,Object.assign({
+        file:meta.file||'',url:abs,org:meta.org||'',fmt:meta.fmt||GCFile.mimeFor(name).split('/')[1]
+      },patch));
+      renderDownloads();
+      toast('下载完成',name+' · 可在下载记录中打开或删除','✓');
+      return res;
+    }).catch(function(err){
+      patchDlRecord(name,{status:'failed',error:err.message||String(err)});
+      fallbackBrowserDownloadUrl(abs,name);
+      toast('原生下载失败，已尝试浏览器下载',err.message||'请检查网络或存储权限','!');
+      throw err;
+    });
+  }
+  fallbackBrowserDownloadUrl(abs,name);
+  return Promise.resolve();
+}
+function fallbackBrowserDownloadUrl(url,name){
+  var a=document.createElement('a');
+  a.href=url; a.download=name; a.rel='noopener';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+}
+function findNativeFileByName(name){
+  if(!GCFile.supported||!GCFile.list) return Promise.resolve(null);
+  return GCFile.list().then(function(files){
+    return (files||[]).filter(function(f){
+      return f && (f.name===name || f.displayName===name);
+    })[0]||null;
+  }).catch(function(){ return null; });
+}
 function downloadStatic(fn,size,opts){
   opts=opts||{};
   var alias=opts.alias||dlAlias(fn)||fn;
-  var url=exportsUrl(fn);
-  dlRecord(alias,size||0,opts.src||'官网文件',opts.regen,alias,{
-    file:fn,org:opts.org||'',fmt:opts.fmt||(/\.pdf$/i.test(fn)?'pdf':'md')
+  var url=exportsUrl(fn), abs=absUrl(url);
+  var mime=GCFile.mimeFor(alias||fn);
+  dlRecord(alias,size||0,opts.src||'离线快照',opts.regen,alias,{
+    file:fn,url:abs,mime:mime,org:opts.org||'',fmt:opts.fmt||(/\.pdf$/i.test(fn)?'pdf':'md'),status:'downloading'
   });
-  if(opts.direct||!window.fetch){
-    var a=document.createElement('a');
-    a.href=url; a.download=alias; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    toast('已开始下载',alias+' · 保存到手机「下载」文件夹','✓');
+  var startRemoteDownload=function(){
+    saveRemoteToNative(abs,alias,mime,size,{
+      src:opts.src,regen:opts.regen,file:fn,org:opts.org,fmt:opts.fmt
+    }).catch(function(){});
+  };
+  if(GCFile.supported){
+    var localRecord=dlHist().filter(function(x){return x.name===alias;})[0];
+    var cachedTarget=localRecord&&(localRecord.uri||localRecord.path);
+    if(!opts.force && cachedTarget){
+      GCFile.open(cachedTarget,mime,alias).then(function(){
+        patchDlRecord(alias,{status:'saved'});
+        toast('已打开本地文件','检测到下载缓存，无需重复下载','✓');
+      }).catch(startRemoteDownload);
+      return;
+    }
+    if(!opts.force){
+      findNativeFileByName(alias).then(function(nativeFile){
+        if(nativeFile&&(nativeFile.uri||nativeFile.path)){
+          var target=nativeFile.uri||nativeFile.path;
+          patchDlRecord(alias,{
+            uri:nativeFile.uri||'',path:nativeFile.path||'',nativePath:nativeFile.path||'',
+            size:nativeFile.size||size||0,mime:nativeFile.mime||mime,status:'saved'
+          });
+          GCFile.open(target,nativeFile.mime||mime,alias).then(function(){
+            toast('已打开本地文件','检测到下载目录中的缓存文件','✓');
+          }).catch(startRemoteDownload);
+        }else{
+          startRemoteDownload();
+        }
+      });
+      return;
+    }
+    startRemoteDownload();
     return;
   }
-  toast('正在准备文件…','首次打开大文件可能需要数秒','');
-  fetch(url,{cache:'force-cache'}).then(function(r){
+  /* 大 PDF 不再 fetch 成 Blob，避免 WebView 渲染进程内存溢出；直接交给浏览器/系统下载器。 */
+  if(opts.direct||!window.fetch||(size&&size>5*1024*1024)||/\.pdf$/i.test(fn)){
+    fallbackBrowserDownloadUrl(abs,alias);
+    patchDlRecord(alias,{status:'browser'});
+    toast('已开始下载',alias+' · 保存到手机「下载」文件夹；如未弹出，请用系统浏览器打开','✓');
+    return;
+  }
+  toast('正在准备文件…','首次打开文件可能需要数秒','');
+  fetch(abs,{cache:'force-cache'}).then(function(r){
     if(!r.ok) throw new Error('HTTP '+r.status);
     return r.blob();
   }).then(function(blob){
     rememberBlob(alias,blob);
     return shareOrDownload(blob,alias);
   }).catch(function(){
-    var a=document.createElement('a');
-    a.href=url; a.download=alias; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    fallbackBrowserDownloadUrl(abs,alias);
     toast('已开始下载',alias+'；如未弹出，请检查网络后重试','!');
   });
 }
+function downloadAndOpenRemote(url,name,mime,size,meta){
+  return saveRemoteToNative(url,name,mime,size,meta).then(function(res){
+    var target=(res&&(res.uri||res.path))||'';
+    if(!target) throw new Error('下载完成但未取得文件位置');
+    return GCFile.open(target,mime,name);
+  });
+}
 function openStaticFile(fn){
-  var url=exportsUrl(fn);
-  if(/\.pdf$/i.test(fn)){
-    fetch(url,{cache:'force-cache'}).then(function(r){
-      if(!r.ok) throw new Error('HTTP '+r.status);
-      return r.blob();
-    }).then(function(blob){
-      rememberBlob(fn,blob);
-      showBlobActions(fn,blob,{preview:true});
-    }).catch(function(){
-      var w=window.open(url,'_blank');
-      if(w) toast('已打开预览','可在浏览器菜单选择“分享”或“保存到文件”','✓');
-      else toast('无法打开预览窗口','请允许弹出窗口，或点“下载”后到手机下载文件夹打开','!');
+  var url=exportsUrl(fn), abs=absUrl(url);
+  var x=dlHist().filter(function(y){return y.file===fn||y.name===fn||y.alias===fn;})[0];
+  var name=(x&&(x.alias||x.name))||fn;
+  var mime=(x&&x.mime)||GCFile.mimeFor(name);
+  var existingTarget=x&&(x.uri||x.path);
+  if(GCFile.supported){
+    var p;
+    if(existingTarget){
+      p=GCFile.open(existingTarget,mime,name).catch(function(){
+        return downloadAndOpenRemote(abs,name,mime,x&&x.size,{
+          src:x&&x.src,regen:x&&x.regen,file:fn,org:x&&x.org,fmt:x&&x.fmt
+        });
+      });
+    }else{
+      p=downloadAndOpenRemote(abs,name,mime,x&&x.size,{
+        src:x&&x.src,regen:x&&x.regen,file:fn,org:x&&x.org,fmt:x&&x.fmt
+      });
+    }
+    p.catch(function(err){
+      if(/\.pdf$/i.test(fn)){
+        var w=window.open(abs,'_blank');
+        if(w) toast('已打开预览','可在浏览器菜单选择“分享”或“保存到文件”','✓');
+        else toast('无法打开文件',err.message||'请点下载后在系统文件管理中打开','!');
+      }else{
+        httpGet(abs).then(function(t){
+          $('rdTitle').textContent=name;
+          $('rdMeta').style.display='none';
+          $('rdBody').textContent=String(t).replace(/\n{3,}/g,'\n\n');
+          applyTheme();
+          $('reader').classList.add('show');
+        }).catch(function(){ toast('打开失败','文件不存在、网络不可用或没有对应阅读器','!'); });
+      }
     });
     return;
   }
-  httpGet(url).then(function(t){
-    $('rdTitle').textContent=fn;
+  if(/\.pdf$/i.test(fn)){
+    window.open(abs,'_blank');
+    return;
+  }
+  httpGet(abs).then(function(t){
+    $('rdTitle').textContent=name;
     $('rdMeta').style.display='none';
     $('rdBody').textContent=t.replace(/\n{3,}/g,'\n\n');
     applyTheme();
     $('reader').classList.add('show');
   }).catch(function(){ toast('打开失败','文件不存在或网络不可用','!'); });
 }
+function reDownloadHistory(name){
+  var x=dlHist().filter(function(y){return y.name===name;})[0];
+  if(!x){ toast('记录不存在','请重新生成或下载','!'); return; }
+  if(x.url && /^https?:/i.test(x.url)){
+    downloadAndOpenRemote(x.url,x.alias||x.name,x.mime||GCFile.mimeFor(x.name),x.size,{
+      src:x.src,regen:x.regen,file:x.file,org:x.org,fmt:x.fmt
+    }).catch(function(){});
+    return;
+  }
+  if(x.file){
+    downloadStatic(x.file,x.size,{
+      alias:x.alias||x.name,regen:x.regen,src:x.src,fmt:x.fmt,org:x.org,force:true
+    });
+    return;
+  }
+  if(x.regen){ reexportRecord(x.regen); return; }
+  toast('请重新生成文件','该记录没有可直接下载的原始地址','!');
+}
 function openHistoryFile(x){
   if(liveUrls[x.name]){
     showBlobActions(x.alias||x.name,liveBlobs[x.name],{preview:/\.pdf$/i.test(x.name)});
+    return;
+  }
+  var target=x.uri||x.path;
+  if(target&&GCFile.supported){
+    GCFile.open(target,x.mime||GCFile.mimeFor(x.alias||x.name),x.alias||x.name).catch(function(){
+      if(x.file||x.url) reDownloadHistory(x.name);
+      else toast('原文件已不存在','可尝试重新生成或下载','!');
+    });
+    return;
+  }
+  if(x.url&&GCFile.supported){
+    downloadAndOpenRemote(x.url,x.alias||x.name,x.mime||GCFile.mimeFor(x.name),x.size,{
+      src:x.src,regen:x.regen,file:x.file,org:x.org,fmt:x.fmt
+    }).catch(function(){});
     return;
   }
   if(x.regen){
     reexportRecord(x.regen);
     return;
   }
-  if(x.file||/\.pdf$/i.test(x.name)||/\.md$/i.test(x.name)){
+  if(x.file||/\.pdf$/i.test(x.name)||/\.md$/i.test(x.name)||/\.csv$/i.test(x.name)){
     openStaticFile(x.file||x.name);
   }else{
-    toast('本机文件已不在当前会话','请点“再下”重新生成或下载','!');
+    toast('本机文件已不在当前会话','请点“重新下载”或重新生成','!');
   }
 }
 function orgExportIds(org){
@@ -833,6 +1193,50 @@ function renderDynamicExport(){
           '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="pdf">PDF</button>'+
         '</div></div>';
     }).join('')+'</div>';
+}
+function renderNativeFiles(){
+  var box=$('nativeFileList');
+  if(!box) return;
+  if(!GCFile.supported){ box.innerHTML=''; return; }
+  box.innerHTML='<div class="dl-note">正在读取本应用下载目录…</div>';
+  GCFile.list().then(function(files){
+    if(!$('nativeFileList')) return;
+    if(!files.length){
+      box.innerHTML='<div class="dl-note">下载目录中暂未发现本应用保存的文件。通过本页下载或导出的 CSV、MD、PDF、JSON 会显示在这里。</div>';
+      return;
+    }
+    box.innerHTML=files.map(function(f){
+      var name=f.name||f.displayName||'未命名文件';
+      var mime=f.mime||GCFile.mimeFor(name);
+      var isPdf=/pdf/i.test(mime+name), isMd=/markdown/i.test(mime+name)||/\.md$/i.test(name), isCsv=/csv/i.test(mime+name)||/\.csv$/i.test(name);
+      var target=f.uri||f.path||'';
+      var meta=[f.size?fmtSize(f.size):'', f.date||f.modified||''].filter(Boolean).join(' · ');
+      return '<div class="dl-item org-item"><div class="dl-ic'+(isMd?' md':isCsv?' csv':'')+'">'+(isPdf?'PDF':isMd?'MD':isCsv?'CSV':'FILE')+'</div>'+
+        '<div class="dl-info"><div class="n">'+esc(name)+'</div>'+
+        (f.path?'<span class="orig">'+esc(f.path)+'</span>':'')+
+        (meta?'<div class="p">'+esc(meta)+'</div>':'')+'</div>'+
+        '<div class="dl-actions">'+
+        '<button class="dl-open ghost" data-native-open="'+esc(target)+'" data-native-name="'+esc(name)+'" data-native-mime="'+esc(mime)+'">打开</button>'+
+        '<button class="dl-open danger" data-native-del="'+esc(name)+'" data-native-uri="'+esc(target)+'">删除</button>'+
+        '</div></div>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('[data-native-open]'),function(b){
+      b.onclick=function(){
+        var target=b.dataset.nativeOpen;
+        if(!target){ toast('无法打开','未取得文件地址，请重新下载','!'); return; }
+        GCFile.open(target,b.dataset.nativeMime,b.dataset.nativeName).catch(function(err){
+          toast('打开失败',err.message||'未找到可打开该文件的应用','!');
+        });
+      };
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-native-del]'),function(b){
+      b.onclick=function(){
+        deleteDownloadRecord(b.dataset.nativeDel,{uri:b.dataset.nativeUri,name:b.dataset.nativeDel});
+      };
+    });
+  }).catch(function(err){
+    if($('nativeFileList')) box.innerHTML='<div class="dl-note">暂时无法枚举下载目录：'+esc(err.message||'系统权限受限')+'。已保存的文件仍可在系统“文件管理 → Download”中打开或删除。</div>';
+  });
 }
 function renderDownloads(){
   var main=S.exports.filter(function(e){return e.main;});
@@ -887,16 +1291,22 @@ function renderDownloads(){
         '<div class="dl-actions">'+
         '<button class="dl-open ghost" data-rn="'+esc(x.name)+'">'+(live?'改名另存':'改名')+'</button>'+
         (x.regen?'<button class="dl-open" data-regen="'+i+'">重生成</button>':'')+
-        '<button class="dl-open danger" data-del-hist="'+esc(x.name)+'">删除记录</button>'+
-        (!x.regen?'<button class="dl-open" data-open-hist="'+esc(x.name)+'">打开</button>':'')+
+        ((x.file||x.url)?'<button class="dl-open ghost" data-resave-hist="'+esc(x.name)+'">重新下载</button>':'')+
+        ((x.uri||x.path||x.file||!x.regen)?'<button class="dl-open" data-open-hist="'+esc(x.name)+'">打开</button>':'')+
         (live?'<button class="dl-open ghost" data-live="'+esc(x.name)+'">分享</button>':'')+
+        '<button class="dl-open danger" data-del-hist="'+esc(x.name)+'">删除</button>'+
         '</div></div>';
     }).join('');
   }else{
     html+='<div class="dl-note">这里只记录当前浏览器中的导出操作，不会自动列出手机“下载”文件夹里的全部文件。导出或下载后，可在这里改名、重新生成或再次下载。</div>';
   }
   html+='</div>';
+  html+='<div class="card-sec'+(GCFile.supported?'':' hidden')+'">'+
+    '<div class="sec-h">本机下载目录'+
+      '<button class="up-btn ghost" id="nativeRefresh" style="margin-left:auto;padding:6px 10px">刷新</button>'+
+    '</div><div id="nativeFileList"></div></div>';
   $('dlList').innerHTML=html;
+  renderNativeFiles();
   var c=$('histClear');
   if(c) c.onclick=function(){
     Object.keys(liveUrls).forEach(function(name){
@@ -911,6 +1321,11 @@ function renderDownloads(){
   Array.prototype.forEach.call($('dlList').querySelectorAll('[data-del-hist]'),function(b){
     b.onclick=function(){ deleteDownloadRecord(b.dataset.delHist); };
   });
+  Array.prototype.forEach.call($('dlList').querySelectorAll('[data-resave-hist]'),function(b){
+    b.onclick=function(){ reDownloadHistory(b.dataset.resaveHist); };
+  });
+  var nativeRefresh=$('nativeRefresh');
+  if(nativeRefresh) nativeRefresh.onclick=renderNativeFiles;
   var sourceSel=$('exportSource');
   if(sourceSel){
     sourceSel.onchange=function(){
@@ -1223,6 +1638,36 @@ function doExport(ids,fmt,opts){
   var list=S.exportIds.map(function(id){ return S.articles.filter(function(x){return x.id===id;})[0]; }).filter(Boolean);
   if(!list.length){ toast('没有可导出的案例','','!'); return; }
   var n=list.length, all=n===S.articles.length;
+  if((fmt||'pdf')==='pdf' && n>=200 && !opts.allowLargePdf){
+    var offlinePdf=(S.exports||[]).filter(function(e){return e&&e.main&&/\.pdf$/i.test(e.file||e.name||e.url||'');})[0];
+    openModal('<h3>长篇 PDF 可能导致应用闪退</h3>'+
+      '<p class="sub">当前选择了 '+n+' 篇案例。网页生成整本 PDF 时会同时占用正文、字体和排版内存，安卓 WebView 可能因内存不足被系统回收。建议优先使用已打包的离线 PDF，或改用 Markdown/CSV。</p>'+
+      (offlinePdf?'<div class="env-tip ok">已找到当前离线全量 PDF：'+esc(offlinePdf.file||offlinePdf.name)+'；原生下载不会把完整文件读入网页内存。</div>':'')+
+      '<div class="m-actions" style="flex-wrap:wrap">'+
+      (offlinePdf?'<button class="go" id="largeOfflinePdf">下载离线 PDF</button>':'')+
+      '<button class="ghost" id="largeExportMd">导出 Markdown</button>'+
+      '<button class="ghost" id="largeForcePdf">仍要生成 PDF</button>'+
+      '<button class="ghost" id="largeCancel">取消</button></div>');
+    $('largeCancel').onclick=closeModal;
+    if(offlinePdf){
+      $('largeOfflinePdf').onclick=function(){
+        closeModal();
+        downloadStatic(offlinePdf.file||offlinePdf.name,offlinePdf.size||0,{
+          alias:offlinePdf.alias||offlinePdf.name||offlinePdf.file,
+          src:offlinePdf.src||'离线全量PDF',fmt:'pdf',org:offlinePdf.org||''
+        });
+      };
+    }
+    $('largeExportMd').onclick=function(){
+      closeModal();
+      doExport(ids,'md',Object.assign({},opts,{allowLargePdf:true}));
+    };
+    $('largeForcePdf').onclick=function(){
+      closeModal();
+      doExport(ids,'pdf',Object.assign({},opts,{allowLargePdf:true}));
+    };
+    return;
+  }
   var title=opts.title||(all?'导出全部 '+n+' 篇案例':'导出已选 '+n+' 篇案例');
   var env=canRealDownload()
     ? '<div class="env-tip ok">✓ 当前环境支持生成文件，并可直接分享/打开</div>'
@@ -1606,6 +2051,10 @@ function bind(){
   $('selMd').onclick=function(){ doExport(null,'md'); };
   $('exportNotesBtn').onclick=downloadNotesMarkdown;
   $('exportFavCsvBtn').onclick=exportFavoritesCsv;
+  var exportFavMdBtn=$('exportFavMdBtn');
+  if(exportFavMdBtn) exportFavMdBtn.onclick=downloadFavoritesMarkdown;
+  var clearFavBtn=$('clearFavBtn');
+  if(clearFavBtn) clearFavBtn.onclick=clearAllFavorites;
   $('backupExportBtn').onclick=downloadBackup;
   $('backupImportBtn').onclick=function(){ $('backupFile').click(); };
   $('backupFile').onchange=function(){
@@ -1635,6 +2084,13 @@ function bind(){
   });
   history.pushState(null,'',location.href);
 }
+window.addEventListener('error',function(e){
+  try{ clog('页面异常：'+(e.message||'unknown')+' @ '+(e.filename||'')+':'+(e.lineno||'')); }catch(_){}
+});
+window.addEventListener('unhandledrejection',function(e){
+  var reason=e&&e.reason;
+  try{ clog('未处理的异步异常：'+((reason&&reason.message)||String(reason||'unknown'))); }catch(_){}
+});
 /* 正常启动流程：① 加载系统组件 → ② 有缓存立即显示、无缓存从官网拉取 → ③ 最新到最旧显示 → ④ 下载时按需加载 PDF 组件 */
 recalcCauses();
 bind();

@@ -1,0 +1,19 @@
+<!-- 合并到 app/src/main/AndroidManifest.xml 的 <manifest> 中。
+     Android 10 及以上通过 MediaStore 写入公共 Download，不需要 WRITE_EXTERNAL_STORAGE。 -->
+<uses-permission android:name="android.permission.INTERNET" />
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+<uses-permission
+    android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+    android:maxSdkVersion="28" />
+
+<!-- 放在 <application> 内，与 activity、meta-data 同级。
+     authority 必须与 GCNativeFileBridge.authority() 一致：applicationId + ".fileprovider"。 -->
+<provider
+    android:name="androidx.core.content.FileProvider"
+    android:authorities="${applicationId}.fileprovider"
+    android:exported="false"
+    android:grantUriPermissions="true">
+    <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/gc_file_paths" />
+</provider>

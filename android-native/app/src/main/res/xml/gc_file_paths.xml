@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-files-path
+        name="gc_external_files"
+        path="." />
+    <external-files-path
+        name="gc_downloads"
+        path="Download/" />
+    <external-path
+        name="gc_external_downloads"
+        path="Download/" />
+    <cache-path
+        name="gc_cache"
+        path="." />
+    <files-path
+        name="gc_internal_files"
+        path="." />
+</paths>

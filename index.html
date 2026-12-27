@@ -391,7 +391,11 @@ details.more[open] summary::before{content:'▾ '}
       <div class="stat-card"><b id="progressCount">0</b><span>在读</span></div>
     </div>
     <div class="card-sec">
-      <div class="sec-h">收藏案例</div>
+      <div class="sec-h">收藏案例
+        <button class="up-btn ghost" id="exportFavCsvBtn" style="margin-left:auto;padding:6px 10px">CSV</button>
+        <button class="up-btn ghost" id="exportFavMdBtn" style="padding:6px 10px">MD</button>
+        <button class="up-btn ghost" id="clearFavBtn" style="padding:6px 10px;color:#b42318;border-color:#e7b3ad">清空</button>
+      </div>
       <div id="favList" class="mine-list"></div>
     </div>
     <div class="card-sec">
@@ -414,8 +418,8 @@ details.more[open] summary::before{content:'▾ '}
       </div>
       <div class="up-row">
         <div class="up-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg></div>
-        <div class="up-tx"><div class="t">导出收藏清单</div><div class="d">CSV 可用 Excel、WPS 或表格软件打开</div></div>
-        <button class="up-btn ghost" id="exportFavCsvBtn">CSV</button>
+        <div class="up-tx"><div class="t">收藏与批注导出</div><div class="d">收藏可导出 CSV 或 Markdown；批注可在“批注与摘录”右侧导出 MD。</div></div>
+        <span class="badge" style="flex:0 0 auto">见上方</span>
       </div>
       <div class="backup-note">备份文件不包含全部案例正文缓存；更换设备后可先同步官网数据，再恢复收藏和批注。</div>
       <input type="file" id="backupFile" class="backup-file" accept="application/json,.json">
@@ -519,6 +523,6 @@ details.more[open] summary::before{content:'▾ '}
 </div>
 
 <div class="toast" id="toast"><div class="ta" id="toastIc">✓</div><div class="tb"><div class="tt" id="toastTt"></div><div class="td" id="toastTd"></div></div><button class="tx" id="toastX">×</button></div>
-<script src="app.js?v=20261227w"></script>
+<script src="app.js?v=20261227f1"></script>
 </body>
 </html>
