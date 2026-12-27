@@ -133,6 +133,9 @@ mark{background:#FFF0A8;color:inherit;border-radius:2px;padding:0 1px}
 .reader .r-body .sec{font-weight:700;color:var(--red-600);margin-top:.7em;display:block}
 .reader.night{background:#12181F;color:#C9D4DE;min-height:100vh}
 .reader.night .r-title{color:#E6EDF3}.reader.night .r-meta{color:#8A9AA8}.reader.night .r-body .sec{color:#E0A0A0}
+.pdfview{position:fixed;top:0;bottom:0;left:0;right:0;margin:0 auto;max-width:520px;z-index:55;background:#fff;display:none;flex-direction:column}
+.pdfview.show{display:flex}
+.pdfview iframe{flex:1;width:100%;height:100%;border:0;background:#fff}
 .reader.eye{background:#F5F6E9;color:#3A3F33;min-height:100vh}
 .reader.eye .r-title{color:#2F3428}.reader.eye .r-body .sec{color:#8B1A1A}
 .read-toolbar{position:sticky;top:0;z-index:6;display:flex;gap:6px;padding:calc(10px + var(--safe-t)) max(16px,var(--safe-r)) 10px max(16px,var(--safe-l));flex-wrap:wrap;align-items:center;background:var(--bg);backdrop-filter:saturate(1.6) blur(14px);-webkit-backdrop-filter:saturate(1.6) blur(14px);border-bottom:1px solid var(--line)}
@@ -561,6 +564,12 @@ details.more[open] summary::before{content:'▾ '}
 </div>
 
 <!-- 设置页（独立层，从右上角齿轮进入；日志隐藏于此） -->
+<!-- 应用内 PDF 预览：下载的文件无需切到文件管理器，直接在应用内打开 -->
+<div class="pdfview" id="pdfView">
+  <div class="read-toolbar"><button id="pvBack">‹ 关闭</button><span id="pvName" style="font-size:13px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="sp"></span><button id="pvOpen">用系统应用打开</button><button id="pvDl">下载到手机</button></div>
+  <iframe id="pvFrame" title="PDF 预览"></iframe>
+</div>
+
 <div class="reader" id="pageSettings">
   <div class="read-toolbar"><button id="logBack">‹ 返回</button><span class="sp"></span><span style="font-size:14px;font-weight:700;color:var(--red-700)">设置</span></div>
   <div class="card-sec" style="margin:12px 12px 0">
