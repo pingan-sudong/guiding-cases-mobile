@@ -220,6 +220,75 @@ function dlRename(name,alias){
   LS.set(DL_KEY,h);
   renderDownloads();
 }
+function removeDownloadRecord(name,deleteOriginal){
+  LS.set(DL_KEY,dlHist().filter(function(y){return y.name!==name;}));
+  if(liveUrls[name]){
+    URL.revokeObjectURL(liveUrls[name]);
+    delete liveUrls[name];
+    delete liveBlobs[name];
+  }
+  closeModal();
+  renderDownloads();
+  toast(deleteOriginal?'记录和原文件已删除':'导出记录已删除',
+    deleteOriginal?'':'手机下载目录中的原文件仍需手动删除','✓');
+}
+function nativeDeleteDownloadFile(x){
+  if(window.GCNative&&typeof window.GCNative.deleteDownloadFile==='function'){
+    return Promise.resolve(window.GCNative.deleteDownloadFile(x.file||x.name,x.alias||x.name));
+  }
+  return Promise.reject(new Error('当前网页不支持直接删除系统下载文件'));
+}
+function deleteDownloadRecord(name){
+  var x=dlHist().filter(function(y){return y.name===name;})[0]||{};
+  var label=x.alias||name;
+  var nativeSupported=!!(window.GCNative&&typeof window.GCNative.deleteDownloadFile==='function');
+  var mode='record';
+  openModal('<h3>删除「'+esc(label)+'」？</h3>'+
+    '<p class="sub">请选择只删除本页记录，还是同时处理手机中的原文件。</p>'+
+    '<div class="del-choice sel" data-del-choice="record">'+
+      '<input type="radio" name="delMode" value="record" checked>'+
+      '<span><div class="dt">仅删除导出记录</div>'+
+      '<div class="dd">保留手机下载目录中的原文件；当前页面保留的临时内容会被释放。</div></span>'+
+    '</div>'+
+    '<div class="del-choice'+(nativeSupported?'':' disabled')+'" data-del-choice="file"'+(nativeSupported?'':' aria-disabled="true"')+'>'+
+      '<input type="radio" name="delMode" value="file"'+(nativeSupported?'':' disabled')+'>'+
+      '<span><div class="dt">同时删除原文件'+(nativeSupported?'':'<em class="tag">网页暂不支持</em>')+'</div>'+
+      '<div class="dd">'+(nativeSupported
+        ?'删除手机下载目录中的文件；若系统要求授权或删除失败，将保留导出记录并提示重试。'
+        :'普通网页不能直接删除系统下载目录中的文件。请在文件管理器或系统下载管理中删除；后续安卓 APP 可在用户确认并授权后提供此选项。')+
+      '</div></span>'+
+    '</div>'+
+    '<div class="m-actions"><button class="ghost" id="delCancel">取消</button>'+
+      '<button class="go" id="delOk">删除记录</button></div>');
+  $('delCancel').onclick=closeModal;
+  Array.prototype.forEach.call($('modalBody').querySelectorAll('[data-del-choice]'),function(card){
+    card.onclick=function(e){
+      if(card.classList.contains('disabled')){
+        e.preventDefault();
+        toast('网页不能删除下载目录文件','请在文件管理器或系统下载管理中操作；安卓 APP 可提供授权删除。','!');
+        return;
+      }
+      mode=card.dataset.delChoice;
+      Array.prototype.forEach.call($('modalBody').querySelectorAll('[data-del-choice]'),function(c){
+        c.classList.toggle('sel',c===card);
+        var radio=c.querySelector('input');
+        if(radio&&!radio.disabled) radio.checked=c===card;
+      });
+      $('delOk').textContent=mode==='file'?'删除记录和原文件':'删除记录';
+    };
+  });
+  $('delOk').onclick=function(){
+    if(mode!=='file'){ removeDownloadRecord(name,false); return; }
+    var btn=$('delOk');
+    btn.disabled=true;
+    nativeDeleteDownloadFile(x).then(function(){
+      removeDownloadRecord(name,true);
+    }).catch(function(err){
+      btn.disabled=false;
+      toast('原文件删除失败','导出记录未删除；请在文件管理器中手动删除，或检查系统授权。'+(err&&err.message?'（'+err.message+'）':''),'!');
+    });
+  };
+}
 function exportsUrl(fn){
   /* 相对路径：本地服务与 GitHub Pages 子路径（/guiding-cases-mobile/）下均有效 */
   return 'exports/'+encodeURIComponent(fn);
@@ -479,6 +548,7 @@ function renderDownloads(){
         '<div class="dl-actions">'+
         '<button class="dl-open ghost" data-rn="'+esc(x.name)+'">'+(live?'改名另存':'改名')+'</button>'+
         (x.regen?'<button class="dl-open" data-regen="'+i+'">重生成</button>':'')+
+        '<button class="dl-open danger" data-del-hist="'+esc(x.name)+'">删除记录</button>'+
         (!x.regen?'<button class="dl-open" data-open-hist="'+esc(x.name)+'">打开</button>':'')+
         (live?'<button class="dl-open ghost" data-live="'+esc(x.name)+'">分享</button>':'')+
         '</div></div>';
@@ -489,7 +559,19 @@ function renderDownloads(){
   html+='</div>';
   $('dlList').innerHTML=html;
   var c=$('histClear');
-  if(c) c.onclick=function(){ LS.set(DL_KEY,[]); renderDownloads(); toast('下载记录已清空','文件仍在手机下载文件夹中','✓'); };
+  if(c) c.onclick=function(){
+    Object.keys(liveUrls).forEach(function(name){
+      URL.revokeObjectURL(liveUrls[name]);
+      delete liveUrls[name];
+      delete liveBlobs[name];
+    });
+    LS.set(DL_KEY,[]);
+    renderDownloads();
+    toast('下载记录已清空','手机下载目录中的原文件仍需手动删除','✓');
+  };
+  Array.prototype.forEach.call($('dlList').querySelectorAll('[data-del-hist]'),function(b){
+    b.onclick=function(){ deleteDownloadRecord(b.dataset.delHist); };
+  });
   var sourceSel=$('exportSource');
   if(sourceSel){
     sourceSel.onchange=function(){

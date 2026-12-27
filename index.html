@@ -140,6 +140,8 @@ mark{background:#FFF0A8;color:inherit;border-radius:2px;padding:0 1px}
 .dl-info .export-format{white-space:nowrap;font-size:10.5px}
 .dl-open{border:1px solid var(--red-500);background:var(--card);color:var(--red-600);border-radius:9px;padding:7px 11px;font-size:12px;cursor:pointer;flex:0 0 auto;text-decoration:none;white-space:nowrap}
 .dl-open.ghost{border-color:var(--line-2);color:var(--ink-2);background:var(--card)}
+.dl-open.danger{border-color:#e7b3ad;color:#b42318;background:#fff7f6}
+.dl-open.danger:active{background:#fde7e4}
 .dl-actions{display:flex;gap:7px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-start;align-items:center}
 .dl-item.org-item{flex-wrap:wrap;align-items:flex-start}
 .dl-item.org-item .dl-info{flex:1 1 calc(100% - 52px);min-width:0}
@@ -158,6 +160,14 @@ mark{background:#FFF0A8;color:inherit;border-radius:2px;padding:0 1px}
   .dl-item.org-item.export-card .dl-open{padding:6px 8px;font-size:11px}
 }
 .dl-note{font-size:11px;line-height:1.7;color:var(--ink-3);padding:8px 2px 2px}
+.del-choice{display:flex;gap:9px;align-items:flex-start;padding:10px 11px;margin-top:9px;border:1px solid var(--line-2);border-radius:12px;background:var(--card);cursor:pointer}
+.del-choice.sel{border-color:var(--red-500);background:var(--red-50)}
+.del-choice.disabled{cursor:not-allowed;background:#faf7f4;opacity:.72}
+.del-choice input{width:15px;height:15px;margin:2px 0 0;accent-color:var(--red-600);flex:0 0 auto}
+.del-choice .dt{font-size:12px;font-weight:700;color:var(--ink);line-height:1.4}
+.del-choice .dd{font-size:11px;line-height:1.55;color:var(--ink-3);margin-top:3px}
+.del-choice .tag{display:inline-block;margin-left:5px;padding:1px 5px;border-radius:99px;background:var(--line);color:var(--ink-2);font-size:10px;font-style:normal;font-weight:600;vertical-align:1px}
+.del-choice.sel .tag{background:#fff;color:var(--red-700)}
 .dl-name-label{display:block;font-size:11px;color:var(--ink-3);letter-spacing:.04em;margin:10px 0 5px;font-weight:600}
 .dl-name-input{width:100%;box-sizing:border-box;border:1px solid var(--line-2);border-radius:10px;padding:11px 12px;font-size:14px;background:var(--card);color:var(--ink);margin:0}
 @media (max-width:380px){.dl-item.org-item .dl-actions{padding-left:52px;gap:6px}.dl-open{padding:7px 9px}}
@@ -427,6 +437,6 @@ details.more[open] summary::before{content:'▾ '}
 </div>
 
 <div class="toast" id="toast"><div class="ta" id="toastIc">✓</div><div class="tb"><div class="tt" id="toastTt"></div><div class="td" id="toastTd"></div></div><button class="tx" id="toastX">×</button></div>
-<script src="app.js?v=20261227s"></script>
+<script src="app.js?v=20261227t"></script>
 </body>
 </html>
