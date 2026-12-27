@@ -2310,7 +2310,7 @@ function buildCSV(list){
 var _pdfPromise=null;
 function loadPdfLib(onStage){
   if(_pdfPromise) return _pdfPromise;
-  _pdfPromise=new Promise(function(res,rej){
+  var promise=new Promise(function(res,rej){
     function stage(t){ if(onStage) onStage(t); }
     function fetchTO(url,ms){
       var ctl=('AbortController' in window)?new AbortController():null;
@@ -2342,7 +2342,9 @@ function loadPdfLib(onStage){
     stage('加载 PDF 组件…');
     fetchTO('vendor/jspdf.umd.min.js',30000).then(function(code){ runCode(code,function(){ loadFont(res); }); }).catch(rej);
   });
-  return _pdfPromise;
+  _pdfPromise=promise;
+  promise.catch(function(){ if(_pdfPromise===promise) _pdfPromise=null; });
+  return promise;
 }
 var activePdfExport=null;
 function yieldToUi(){ return new Promise(function(resolve){ setTimeout(resolve,0); }); }
@@ -2396,8 +2398,22 @@ async function exportPDF(list,title,ok,fail,token){
       flush();
       return lines;
     }
+    function yWouldOverflow(extra){
+      return y+(extra||lh)>BOTTOM+0.15;
+    }
+    function ensureParagraphStart(lines){
+      /* 只避免页尾留下最后一行；若还能容纳两行以上，长段落应正常跨页，不能把整段移走。 */
+      var remaining=Math.floor((BOTTOM-y)/lh);
+      if(lines.length>=2&&y>MT+0.5&&remaining<2) nextPage();
+    }
+    function ensureHeadingWithBody(heading,nextText,size){
+      var headingLines=wrapBody(heading,size,false).length;
+      var keep=0;
+      if(nextText) keep=Math.min(2,wrapBody(nextText,size,true).length);
+      if(y+(headingLines+keep)*lh>BOTTOM+0.15) nextPage();
+    }
     function drawTokLine(line,size,mode){ /* mode: justify | left | center */
-      if(used>=cap) nextPage();
+      if(yWouldOverflow(lh)) nextPage();
       doc.setFontSize(size);
       var toks=line.toks,w=line.w,gap=0,x=ML;
       if(mode==='justify'&&toks.length>1) gap=(CW-w)/(toks.length-1); /* 两端对齐：仅词间加隙，不断英文词 */
@@ -2413,6 +2429,7 @@ async function exportPDF(list,title,ok,fail,token){
     }
     function putBody(text,size){
       var ls=wrapBody(text,size,true);
+      ensureParagraphStart(ls);
       ls.forEach(function(l,i){ drawTokLine(l,size,i<ls.length-1?'justify':'left'); });
     }
     putLine(title,22,'center'); y+=lh*0.6; used+=0.6;
@@ -2420,12 +2437,27 @@ async function exportPDF(list,title,ok,fail,token){
       if(token&&token.cancelled) throw new Error('EXPORT_CANCELLED');
       var a=list[idx];
       if(idx>0) nextPage();
-      putLine(a.label+'　'+a.title,15,'center');
-      putLine(a.source+(a.date?'　'+a.date:''),10.5,'center');
-      y+=lh*0.4; used+=0.4;
-      (a.paragraphs||[]).forEach(function(p){
+      var titleText=a.label+'　'+a.title;
+      var metaText=a.source+(a.date?'　'+a.date:'');
+      var titleLines=wrapBody(titleText,15,false).length;
+      var metaLines=metaText?wrapBody(metaText,10.5,false).length:0;
+      if(y+(titleLines+metaLines)*lh+lh>BOTTOM+0.15) nextPage();
+      putLine(titleText,15,'center');
+      y+=lh*0.6; used+=0.6;
+      if(metaText){
+        putLine(metaText,10.5,'center');
+        y+=lh*0.4; used+=0.4;
+      }
+      var paragraphs=a.paragraphs||[];
+      paragraphs.forEach(function(p,pi){
         if(/^【[^】]+】$/.test(p)){
-          if(used>=cap-1) nextPage();
+          var nextBody='';
+          for(var nj=pi+1;nj<paragraphs.length;nj++){
+            if(paragraphs[nj]&&paragraphs[nj].trim()&&!/^【[^】]+】$/.test(paragraphs[nj])){
+              nextBody=paragraphs[nj]; break;
+            }
+          }
+          ensureHeadingWithBody(p,nextBody,14);
           putLine(p,14,'left');
         }else putBody(p,14);
       });
@@ -2519,6 +2551,25 @@ async function exportPdfBatches(ids,opts){
     }
   }finally{
     activePdfExport=null;
+  }
+}
+async function exportPdfDirect(list,fileName,title,meta){
+  var token={cancelled:false};
+  activePdfExport=token;
+  try{
+    var doc=await new Promise(function(resolve,reject){
+      exportPDF(list,title,resolve,reject,token);
+    });
+    if(token.cancelled) throw new Error('EXPORT_CANCELLED');
+    var blob=doc.output('blob');
+    activePdfExport=null;
+    closeModal();
+    finishGeneratedExport(blob,fileName,blob.size,meta);
+    clog('jsPDF 直出完成：'+fileName+'，'+blob.size+' 字节');
+    return blob;
+  }catch(err){
+    activePdfExport=null;
+    throw err;
   }
 }
 function reexportRecord(regen){
@@ -2650,7 +2701,7 @@ function doExport(ids,fmt,opts){
     ? (nativeDocxReady
       ? '<div class="env-tip ok">✓ 安卓 Word 导出：生成后直接保存到下载目录；若原生 Word 生成失败，会改用本地 DOCX/兼容文档兜底。</div>'
       : '<div class="env-tip warn">当前安卓壳未提供原生 Word 生成，将使用网页本地 DOCX 生成；若文件无法保存，请改用 MD 或分享保存。</div>')
-    : '<div class="env-tip warn">PDF 采用系统打印导出：会按公文版式打开打印页，再选择“另存为 PDF”；页码可在打印设置的“页眉和页脚”中开启。手机不支持时请改用 DOCX。</div>';
+    : '<div class="env-tip ok">✓ PDF 由前端 jsPDF 直接生成 A4 文件；生成后会下载，并可在弹出的文件操作窗中打开、保存或分享。首次生成需加载约 6MB 中文字体，之后会缓存。</div>';
   var largeWarn=(n>=100)?'<div class="env-tip warn">本次为长篇导出：PDF/Word 排版可能耗时较长；如遇卡顿，可先导出 Markdown，或按机关、筛选结果分批导出。</div>':'';
   var stamp=nowStr().replace(/[- :]/g,'');
   var defaultBase=(opts.filePrefix||'指导性案例库')+'_'+stamp+'_'+n+'篇';
@@ -2661,7 +2712,7 @@ function doExport(ids,fmt,opts){
   }).join('');
   openModal('<h3>'+esc(title)+'</h3><p class="sub">'+(opts.dynamic?'按当前已同步数据实时生成；新增案例同步后会进入下一次导出。':'按公文版式自适应排版，可导出 PDF、Word 或 Markdown。')+'</p>'+
     env+largeWarn+
-    '<div class="fmt-opts three"><div class="fmt-opt pdf'+(S.fmt==='pdf'?' sel':'')+'" data-fmt="pdf"><div class="fi">PDF</div><div class="ft">打印另存</div></div>'+
+    '<div class="fmt-opts three"><div class="fmt-opt pdf'+(S.fmt==='pdf'?' sel':'')+'" data-fmt="pdf"><div class="fi">PDF</div><div class="ft">JS直出A4</div></div>'+
     '<div class="fmt-opt docx'+(S.fmt==='docx'?' sel':'')+'" data-fmt="docx"><div class="fi">DOCX</div><div class="ft">Word文档</div></div>'+
     '<div class="fmt-opt md'+(S.fmt==='md'?' sel':'')+'" data-fmt="md"><div class="fi">MD</div><div class="ft">Markdown</div></div></div>'+
     '<label class="dl-name-label" for="exName">保存文件名</label>'+
@@ -2675,6 +2726,7 @@ function doExport(ids,fmt,opts){
       var nextFmt=b.dataset.fmt;
       if(nameInput&&nameInput.value.trim()) S.exportOpts.nameBase=stripExt(nameInput.value);
       S.fmt=nextFmt;
+      if(nextFmt==='pdf') loadPdfLib(function(){}).catch(function(){});
       Array.prototype.forEach.call($('modalBody').querySelectorAll('.fmt-opt'),function(x){
         x.classList.toggle('sel',x.dataset.fmt===nextFmt);
       });
@@ -2686,6 +2738,7 @@ function doExport(ids,fmt,opts){
       if(goBtn&&!goBtn.disabled) goBtn.textContent='开始生成 '+nextFmt.toUpperCase();
     };
   });
+  if(S.fmt==='pdf') loadPdfLib(function(){}).catch(function(){});
   $('exCancel').onclick=function(){
     if(activePdfExport){
       activePdfExport.cancelled=true;
@@ -2708,16 +2761,30 @@ function doExport(ids,fmt,opts){
       if(b){ b.disabled=false; b.textContent='开始生成 '+String(S.fmt||'').toUpperCase(); }
     };
     if(S.fmt==='pdf'){
-      try{
-        var pdfMeta={count:n,org:opts.org,fmt:'pdf',dynamic:opts.dynamic,regen:regen};
-        printExportPdf(list,t,title.replace(/^导出/,''),pdfMeta);
+      var pdfMeta={count:n,org:opts.org,fmt:'pdf',dynamic:opts.dynamic,regen:regen};
+      if(n>50){
         closeModal();
-        toast('PDF 打印窗口已打开','请在打印目标中选择“另存为 PDF”','✓');
-      }catch(e){
-        restoreExButton();
-        clog('PDF 打印导出失败：'+((e&&e.message)||String(e)));
-        toast('PDF 打开失败','可改用 Word 或 Markdown 导出','!');
+        exportPdfBatches(S.exportIds,{
+          title:title,filePrefix:opts.filePrefix,regen:regen,
+          org:opts.org,dynamic:opts.dynamic
+        }).catch(function(err){
+          clog('分批 PDF 导出失败：'+((err&&err.message)||String(err)));
+          toast('PDF 分批生成失败','可减少篇数，或改用 Word 导出','!');
+        });
+        return;
       }
+      exBtn.textContent='正在生成 PDF…';
+      exportPdfDirect(list,t,title.replace(/^导出/,''),pdfMeta).then(function(){
+        toast('PDF 已生成',t+'；可在下载记录或文件操作窗打开','✓');
+      }).catch(function(e){
+        restoreExButton();
+        if(e&&e.message==='EXPORT_CANCELLED'){
+          toast('已取消 PDF 生成','','!');
+          return;
+        }
+        clog('jsPDF 直出失败：'+((e&&e.message)||String(e))+'；堆栈：'+((e&&e.stack)||'无'));
+        toast('PDF 生成失败','可改用 WORD 导出，或稍后重试','!');
+      });
     }else if(S.fmt==='md'){
       try{
         var md=buildMD(list,title.replace(/^导出/,''));
@@ -2800,7 +2867,10 @@ function doExport(ids,fmt,opts){
     }
   };
 }
-function exportOne(fmt){ if(S.cur) doExport([S.cur.id],fmt); }
+function exportOne(fmt){
+  if(!S.cur) return;
+  doExport([S.cur.id],fmt,{title:'指导性案例'});
+}
 function exportSelectedCsv(){
   var ids=filtered().filter(function(a){return S.selected.has(a.id);}).map(function(a){return a.id;});
   if(!ids.length){ toast('请先勾选案例','或使用“清单CSV”导出当前筛选结果','!'); return; }
