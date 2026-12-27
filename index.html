@@ -527,6 +527,26 @@ details.more[open] summary::before{content:'▾ '}
 </div>
 
 <div class="toast" id="toast"><div class="ta" id="toastIc">✓</div><div class="tb"><div class="tt" id="toastTt"></div><div class="td" id="toastTd"></div></div><button class="tx" id="toastX">×</button></div>
-<script src="app.js?v=20261227web1"></script>
+<script>
+/* 首次安装、缓存被清空或缓存损坏时，同步加载随包发布的内置数据；
+   已有有效缓存的用户不重复下载 5MB 数据文件。 */
+(function(){
+  var need=true;
+  try{
+    var raw=localStorage.getItem('gc_cases_sync_v1');
+    if(raw){
+      var cached=JSON.parse(raw);
+      need=!(Array.isArray(cached)&&cached.length>0&&cached.some(function(a){
+        return a&&typeof a==='object'&&(a.id||a.title)&&(a.title||a.label);
+      }));
+      if(need) localStorage.removeItem('gc_cases_sync_v1');
+    }
+  }catch(e){ need=true; }
+  if(need){
+    document.write('<script src="data.js?v=20261227web5"><\/script>');
+  }
+})();
+</script>
+<script src="app.js?v=20261227web5"></script>
 </body>
 </html>

@@ -5,6 +5,13 @@
 (function(){
 'use strict';
 var $ = function(id){ return document.getElementById(id); };
+document.addEventListener('click',function(e){
+  var target=e.target;
+  var btn=target&&target.closest?target.closest('[data-tab]'):null;
+  if(!btn||btn.disabled) return;
+  e.preventDefault();
+  if(typeof switchTab==='function') switchTab(btn.dataset.tab);
+},true);
 
 /* 安卓原生文件桥：保存文本/二进制、下载远程文件、打开、删除、列出下载目录。
  * 新壳回调统一为 window.__gcFileCallback(id, json)；旧 GCNative 同步/Promise 接口做兼容。 */
@@ -279,8 +286,14 @@ try { window.GCFile = GCFile; } catch (e) {}
 
 var LS = {
   get:function(k,d){ try{ var v=localStorage.getItem(k); return v===null?d:JSON.parse(v); }catch(e){ return d; } },
-  set:function(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); return true; }catch(e){ return false; } }
+  set:function(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); return true; }catch(e){ return false; } },
+  remove:function(k){ try{ localStorage.removeItem(k); }catch(e){} }
 };
+function isValidCaseCache(v){
+  return Array.isArray(v)&&v.length>0&&v.some(function(a){
+    return a&&typeof a==='object'&&(a.id||a.title)&&(a.title||a.label);
+  });
+}
 var META = window.CASES_META || {};
 var BUILTIN = window.CASES_DATA || [];
 var DEFAULT_EXPORTS = [
@@ -291,9 +304,14 @@ var DEFAULT_EXPORTS = [
 ];
 var CACHE_KEY='gc_cases_sync_v1', SYNC_TIME_KEY='gc_sync_time_v1', BUILD_KEY='gc_data_build_v1';
 var LOG_KEY='gc_client_log_v1', EXPORT_SOURCE_KEY='gc_export_source_v1', DL_KEY='gc_dl_history_v1';
+var cachedCases=LS.get(CACHE_KEY,null);
+if(!isValidCaseCache(cachedCases)){
+  LS.remove(CACHE_KEY);
+  cachedCases=null;
+}
 var FAV_KEY='gc_favorites_v1', NOTE_KEY='gc_notes_v1', PROGRESS_KEY='gc_read_progress_v1';
 var S = {
-  articles: LS.get(CACHE_KEY, null) || BUILTIN,
+  articles: cachedCases || BUILTIN,
   state:{ version:META.version||'1.0.0', data_build:LS.get(BUILD_KEY, null)||META.build||'—',
           last_sync:LS.get(SYNC_TIME_KEY, META.last_sync||''), auto_check:LS.get('gc_auto',true),
           last_export:META.last_export||null },
@@ -305,6 +323,9 @@ var S = {
   favs:LS.get(FAV_KEY,[])||[], notes:LS.get(NOTE_KEY,[])||[], progress:LS.get(PROGRESS_KEY,{})||{},
   exportSource:LS.get(EXPORT_SOURCE_KEY,'dynamic')==='static'?'static':'dynamic'
 };
+if(!cachedCases&&S.articles.length>=500){
+  LS.set(CACHE_KEY,S.articles);
+}
 function esc(s){ return (s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function escapeRegExp(s){ return String(s||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); }
 function uid(prefix){ return prefix+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8); }
@@ -344,8 +365,22 @@ function refresh(){
   $('verBadge').textContent='v'+(S.state.version||'1.0.0');
   $('autoToggleSet').classList.toggle('on',!!S.state.auto_check);
   $('autoDesc').textContent='自动检查、诊断日志与缓存管理';
-  $('dataUpDesc').textContent='直连官网公开数据源 · 共 '+S.articles.length+' 篇 · 上次同步 '+S.state.last_sync.slice(5);
-  renderTip(); renderFilters(); renderList(); renderPager(); renderDownloads(); renderSources(); renderLog(); renderMine();
+  $('dataUpDesc').textContent='直连官网公开数据源 · 共 '+S.articles.length+' 篇 · 上次同步 '+(S.state.last_sync||'').slice(5);
+  function safeRender(name,fn){
+    try{ fn(); }
+    catch(err){
+      try{ clog('渲染模块失败：'+name+'：'+((err&&err.message)||String(err))); }catch(_){}
+      console.error('[GC render]',name,err);
+    }
+  }
+  safeRender('tip',renderTip);
+  safeRender('filters',renderFilters);
+  safeRender('list',renderList);
+  safeRender('pager',renderPager);
+  safeRender('downloads',renderDownloads);
+  safeRender('sources',renderSources);
+  safeRender('log',renderLog);
+  safeRender('mine',renderMine);
 }
 function renderTip(){
   var e=S.state.last_export, tip=$('updateTip');
@@ -2264,18 +2299,25 @@ async function exportTextNativeOrBlob(content,name,meta,mime,blobType){
   try{
     var res=null;
     var canChunk=GCFile.hasMethod('writeCacheChunk')&&GCFile.hasMethod('saveCacheAs');
-    if(GCFile.supported&&GCFile.saveText&&String(content||'').length>120000&&canChunk){
-      var cacheId='txt_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
-      await GCFile.writeTextInChunks(cacheId,content,function(done,total){
-        var btn=$('exGo');
-        if(btn) btn.textContent='正在写入 '+Math.round(done/total*100)+'%';
-      });
-      res=await GCFile.saveCacheAs(cacheId,name,mime);
-    }else if(GCFile.supported&&GCFile.saveText){
-      res=await GCFile.saveText(name,content,mime);
+    if(GCFile.supported&&GCFile.saveText){
+      if(String(content||'').length>120000&&canChunk){
+        var cacheId='txt_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
+        await GCFile.writeTextInChunks(cacheId,content,function(done,total){
+          var btn=$('exGo');
+          if(btn) btn.textContent='正在写入 '+Math.round(done/total*100)+'%';
+        });
+        res=await GCFile.saveCacheAs(cacheId,name,mime);
+      }else{
+        res=await GCFile.saveText(name,content,mime);
+      }
     }
     if(res){
       finishNativeExport(name,res,meta);
+      return;
+    }
+    if(!GCFile.supported||!GCFile.saveText){
+      var webBlob=new Blob([content],{type:blobType});
+      finishGeneratedExport(webBlob,name,webBlob.size,meta);
       return;
     }
     throw new Error('原生保存未返回文件信息');
@@ -2337,9 +2379,18 @@ function doExport(ids,fmt,opts){
   if(nameInput){ nameInput.focus(); nameInput.setSelectionRange(nameInput.value.length,nameInput.value.length); }
   Array.prototype.forEach.call($('modalBody').querySelectorAll('[data-fmt]'),function(b){
     b.onclick=function(){
+      var nextFmt=b.dataset.fmt;
       if(nameInput&&nameInput.value.trim()) S.exportOpts.nameBase=stripExt(nameInput.value);
-      S.fmt=b.dataset.fmt;
-      doExport(S.exportIds,S.fmt,S.exportOpts);
+      S.fmt=nextFmt;
+      Array.prototype.forEach.call($('modalBody').querySelectorAll('.fmt-opt'),function(x){
+        x.classList.toggle('sel',x.dataset.fmt===nextFmt);
+      });
+      if(nameInput){
+        var base=stripExt(nameInput.value)||nameBase;
+        nameInput.value=ensureFileExt(base,nextFmt);
+      }
+      var goBtn=$('exGo');
+      if(goBtn&&!goBtn.disabled) goBtn.textContent='开始生成 '+nextFmt.toUpperCase();
     };
   });
   $('exCancel').onclick=function(){
@@ -2535,6 +2586,10 @@ function mergeCases(oldArr,newArr){
 }
 function applySync(parsed,from){
   var arr=parsed.arr, m=parsed.meta||{};
+  if(!Array.isArray(arr)||!arr.length) throw new Error('同步数据为空');
+  if(BUILTIN.length>=500&&arr.length<100){
+    throw new Error('同步数据数量异常偏少（'+arr.length+' 篇），已保留当前数据');
+  }
   if(m.exports&&m.exports.length) S.exports=m.exports;
   if(m.sources&&m.sources.length) S.sources=m.sources;
   if(m.log&&m.log.length) S.log=m.log.slice(-120);
@@ -2567,6 +2622,12 @@ function checkDataUpdate(silent,onDone){
   var i=0, vi=0, errs=[];
   function finish(ok,r){
     S.busy=false;
+    if((!S.articles||!S.articles.length)&&BUILTIN.length){
+      S.articles=BUILTIN.slice();
+      recalcCauses();
+      LS.set(CACHE_KEY,S.articles);
+      clog('网络同步未取得数据，已回退到内置 '+S.articles.length+' 篇');
+    }
     refresh();
     if(!silent){ $('uContent').disabled=false; $('uContent').textContent='检查更新'; }
     if(onDone) onDone(ok,r);
@@ -2701,7 +2762,7 @@ function bind(){
   $('logBack').onclick=closeSettings;
   $('btnDlLog').onclick=downloadLog;
   $('btnClearCache').onclick=function(){
-    LS.set(CACHE_KEY,null); LS.set(SYNC_TIME_KEY,null); LS.set(BUILD_KEY,null); LS.set(LOG_KEY,[]);
+    LS.remove(CACHE_KEY); LS.remove(SYNC_TIME_KEY); LS.remove(BUILD_KEY); LS.set(LOG_KEY,[]);
     toast('缓存已清除','将重新载入内置官网数据','✓');
     setTimeout(function(){ location.reload(); },600);
   };
@@ -2815,10 +2876,10 @@ bind();
 try {
   clog('安卓导出桥：'+(GCFile.isNative?'已注入（Word/MD/打开接口待调用）':'未注入，将使用网页下载降级'));
 } catch (e) {}
-if(S.articles.length>=500&&S.state.data_build){
-  /* 已有本地缓存：立即渲染，后台只做轻量版本比对（一致则零下载） */
+if(S.articles.length>=500){
+  /* 已有本地缓存或随包数据：立即渲染，后台只做轻量版本比对（一致则零下载） */
   refresh();
-  clog('① 组件加载完成：本地缓存 '+S.articles.length+' 篇立即显示（版本 '+S.state.data_build+'）');
+  clog('① 组件加载完成：'+(cachedCases?'本地缓存 ':'内置数据 ')+S.articles.length+' 篇立即显示（版本 '+S.state.data_build+'）');
   clog('③ 已按最新到最旧排序显示');
   setTimeout(function(){
     checkDataUpdate(true,function(ok,r){
