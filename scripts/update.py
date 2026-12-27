@@ -381,8 +381,8 @@ def current_build():
 
 # APP 内嵌的分发端点（与 app.js 的 UPDATE.base 保持一致）；用于校验数据是否真正送达 APP
 APP_ENDPOINTS = [
-    ('在线版首选', 'https://a7d1a7ffc4bcad809.app.workbuddy.host/data/version.js?sharecode=QCMERYJJSL'),
-    ('jsDelivr回退', 'https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases-mobile@master/data/version.js'),
+    ('jsDelivr首选(GitHub稳定源)', 'https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases-mobile@master/data/version.js'),
+    ('在线版回退', 'https://a7d1a7ffc4bcad809.app.workbuddy.host/data/version.js?sharecode=QCMERYJJSL'),
     ('GitHub raw回退', 'https://raw.githubusercontent.com/pingan-sudong/guiding-cases-mobile/master/data/version.js'),
 ]
 
