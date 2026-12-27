@@ -1743,12 +1743,15 @@ function buildMD(list,title){
   return s;
 }
 function buildWordHtml(list,title){
-  var css='@page{size:A4;margin:18mm 16mm}'+
-    'body{font-family:"SimSun","宋体","Noto Serif CJK SC",serif;font-size:12pt;line-height:1.65;color:#111}'+
-    'h1{font-family:"SimHei","黑体","Noto Sans CJK SC",sans-serif;font-size:20pt;text-align:center;margin:0 0 18pt}'+
-    'h2{font-family:"SimHei","黑体",sans-serif;font-size:15pt;line-height:1.5;margin:18pt 0 8pt;page-break-before:always}'+
-    'h2.first{page-break-before:avoid} .meta{color:#555;font-size:9pt;margin:0 0 10pt}'+
-    'p{margin:0 0 8pt;text-indent:2em;text-align:justify} .src{text-indent:0;color:#555;font-size:9pt}';
+  var css='@page{size:A4;margin:37mm 26mm 35mm 28mm}'+
+    'body{font-family:"FangSong_GB2312","仿宋_GB2312","FangSong","仿宋","SimSun","宋体",serif;font-size:16pt;line-height:1.5;color:#000}'+
+    'h1{font-family:"方正小标宋简体","FZXiaoBiaoSong-B05S","SimSun","宋体",serif;font-size:22pt;font-weight:normal;text-align:center;line-height:1.4;margin:0 0 18pt;page-break-after:avoid}'+
+    'h2{font-family:"SimHei","黑体","Noto Sans CJK SC",sans-serif;font-size:16pt;font-weight:normal;line-height:1.5;margin:0 0 10pt;page-break-before:always;break-before:page;page-break-after:avoid;break-after:avoid}'+
+    'h2.first{page-break-before:avoid;break-before:auto}'+
+    '.meta,.src{font-family:"FangSong_GB2312","仿宋_GB2312","FangSong","仿宋",serif;font-size:12pt;line-height:1.5;color:#000;text-indent:0;margin:0 0 10pt;page-break-after:avoid;break-after:avoid}'+
+    'p{margin:0 0 4pt;text-indent:2em;text-align:justify;orphans:2;widows:2}'+
+    'p.label{page-break-after:avoid;break-after:avoid}'+
+    'p b{font-family:"SimHei","黑体",sans-serif;font-weight:normal}';
   var body='<h1>'+esc(title)+'</h1>'+
     '<p class="src">来源：最高人民法院 / 最高人民检察院官网 · 共 '+list.length+' 篇 · 导出时间 '+esc(nowStr())+'</p>';
   list.forEach(function(a,i){
@@ -1759,7 +1762,8 @@ function buildWordHtml(list,title){
       if(!p) return;
       var m=p.match(/^(【[^】]+】)([\s\S]*)$/);
       if(m){
-        body+='<p><b>'+esc(m[1])+'</b>'+esc(m[2].trim())+'</p>';
+        var labelOnly=!m[2].trim();
+        body+='<p'+(labelOnly?' class="label"':'')+'><b>'+esc(m[1])+'</b>'+(labelOnly?'':esc(m[2].trim()))+'</p>';
       }else{
         body+='<p>'+esc(p)+'</p>';
       }
@@ -1783,62 +1787,133 @@ function docxRunXml(text,bold){
     if(index>0) inner+='<w:br/>';
     inner+='<w:t xml:space="preserve">'+docxXmlEscape(part)+'</w:t>';
   });
-  return '<w:r>'+(bold?'<w:rPr><w:b/></w:rPr>':'')+inner+'</w:r>';
+  var rPr=bold?'<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="黑体" w:cs="Times New Roman"/><w:b/><w:bCs/></w:rPr>':'';
+  return '<w:r>'+rPr+inner+'</w:r>';
 }
-function docxParagraphXml(text,style,bodyParagraph){
+function docxParagraphXml(text,style,opts){
+  if(opts===true) opts={body:true};
+  opts=opts||{};
   var pPr='<w:pPr>';
   if(style) pPr+='<w:pStyle w:val="'+style+'"/>';
-  if(bodyParagraph){
-    pPr+='<w:ind w:firstLineChars="200" w:firstLine="480"/><w:jc w:val="both"/>';
-  }else if(style==='Title'){
-    pPr+='<w:jc w:val="center"/>';
+  if(opts.keepNext) pPr+='<w:keepNext/>';
+  if(opts.keepLines) pPr+='<w:keepLines/>';
+  if(opts.pageBefore) pPr+='<w:pageBreakBefore/>';
+  pPr+='<w:widowControl w:val="1"/>';
+  if(opts.spacing) pPr+=opts.spacing;
+  if(opts.indent){
+    pPr+='<w:ind'+(opts.indent.firstLineChars?' w:firstLineChars="'+opts.indent.firstLineChars+'"':'')+
+      (opts.indent.firstLine?' w:firstLine="'+opts.indent.firstLine+'"':'')+
+      (opts.indent.leftChars?' w:leftChars="'+opts.indent.leftChars+'"':'')+
+      (opts.indent.left?' w:left="'+opts.indent.left+'"':'')+
+      (opts.indent.rightChars?' w:rightChars="'+opts.indent.rightChars+'"':'')+
+      (opts.indent.right?' w:right="'+opts.indent.right+'"':'')+'/>';
   }
+  if(opts.jc) pPr+='<w:jc w:val="'+opts.jc+'"/>';
   pPr+='</w:pPr>';
-  var boldPrefix='';
-  if(bodyParagraph){
-    var m=String(text||'').match(/^(【[^】]+】)([\s\S]*)$/);
+  var boldPrefix='', boldWhole=false, body=opts.body;
+  var raw=String(text==null?'':text);
+  var labelOnly=/^【[^】]+】$/.test(raw);
+  if(body){
+    var m=raw.match(/^(【[^】]+】)([\s\S]*)$/);
     if(m){
       boldPrefix=docxRunXml(m[1],true);
       text=m[2];
+      if(labelOnly) boldWhole=true;
     }
   }
-  return '<w:p>'+pPr+boldPrefix+docxRunXml(text,false)+'</w:p>';
+  return '<w:p>'+pPr+boldPrefix+docxRunXml(text,boldWhole)+'</w:p>';
+}
+function docxPageRunXml(text){
+  return '<w:r><w:rPr>'+
+    '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="宋体" w:cs="Times New Roman"/>'+
+    '<w:sz w:val="28"/><w:szCs w:val="28"/>'+
+    '</w:rPr><w:t xml:space="preserve">'+docxXmlEscape(text)+'</w:t></w:r>';
+}
+function docxFooterXml(type){
+  var even=type==='even';
+  var jc=even?'left':'right';
+  var indent=even
+    ? '<w:ind w:leftChars="100" w:left="320"/>'
+    : '<w:ind w:rightChars="100" w:right="320"/>';
+  var field='<w:fldSimple w:instr=" PAGE ">'+
+    '<w:r><w:rPr>'+
+    '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="宋体" w:cs="Times New Roman"/>'+
+    '<w:sz w:val="28"/><w:szCs w:val="28"/>'+
+    '</w:rPr><w:t>1</w:t></w:r></w:fldSimple>';
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+
+    '<w:p><w:pPr><w:jc w:val="'+jc+'"/>'+indent+
+    '<w:spacing w:before="0" w:after="0" w:line="360" w:lineRule="auto"/></w:pPr>'+
+    docxPageRunXml('— ')+field+docxPageRunXml(' —')+'</w:p></w:ftr>';
 }
 function buildDocxDocumentXml(list,title){
   var xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
-    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>';
-  xml+=docxParagraphXml(title||'指导性案例导出','Title',false);
-  xml+=docxParagraphXml('来源：最高人民法院 / 最高人民检察院官网 · 共 '+list.length+' 篇 · 导出时间 '+nowStr(),'Meta',false);
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '+
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>';
+  xml+=docxParagraphXml(title||'指导性案例导出','Title',{
+    keepNext:true,
+    jc:'center',
+    spacing:'<w:spacing w:before="0" w:after="360" w:line="600" w:lineRule="exact"/>'
+  });
+  xml+=docxParagraphXml('来源：最高人民法院 / 最高人民检察院官网 · 共 '+list.length+' 篇 · 导出时间 '+nowStr(),'Meta',{
+    keepNext:true,
+    spacing:'<w:spacing w:before="0" w:after="180" w:line="480" w:lineRule="exact"/>'
+  });
   list.forEach(function(a,i){
-    xml+=docxParagraphXml((i+1)+'. '+(a.label||'')+'　'+(a.title||''),'Heading1',false);
+    xml+=docxParagraphXml((i+1)+'. '+(a.label||'')+'　'+(a.title||''),'Heading1',{
+      pageBefore:i>0,
+      keepNext:true,
+      spacing:'<w:spacing w:before="240" w:after="120" w:line="560" w:lineRule="exact"/>'
+    });
     var meta=[a.date,a.source].filter(Boolean).join('　');
-    if(meta) xml+=docxParagraphXml(meta,'Meta',false);
+    if(meta) xml+=docxParagraphXml(meta,'Meta',{
+      keepNext:true,
+      spacing:'<w:spacing w:before="0" w:after="120" w:line="480" w:lineRule="exact"/>'
+    });
     (a.paragraphs||[]).forEach(function(p){
       p=String(p||'').trim();
-      if(p) xml+=docxParagraphXml(p,null,true);
+      if(!p) return;
+      var labelOnly=/^【[^】]+】$/.test(p);
+      xml+=docxParagraphXml(p,null,{
+        body:true,
+        keepNext:labelOnly,
+        spacing:'<w:spacing w:before="0" w:after="0" w:line="560" w:lineRule="exact"/>',
+        indent:{firstLineChars:200,firstLine:640}
+      });
     });
   });
-  xml+='<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'+
-    '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="851" w:footer="992" w:gutter="0"/>'+
+  xml+='<w:sectPr>'+
+    '<w:footerReference w:type="default" r:id="rId2"/>'+
+    '<w:footerReference w:type="even" r:id="rId3"/>'+
+    '<w:pgSz w:w="11906" w:h="16838"/>'+
+    '<w:pgMar w:top="2098" w:right="1474" w:bottom="1984" w:left="1587" w:header="851" w:footer="1587" w:gutter="0"/>'+
+    '<w:pgNumType w:start="1"/>'+
     '</w:sectPr></w:body></w:document>';
   return xml;
 }
 function buildDocxStylesXml(){
+  var bodyFont='仿宋_GB2312';
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
     '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+
-    '<w:docDefaults><w:rPrDefault><w:rPr>'+
-    '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="宋体"/>'+
-    '<w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults>'+
-    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'+
+    '<w:docDefaults><w:pPrDefault><w:pPr>'+
+    '<w:widowControl w:val="1"/>'+
+    '<w:spacing w:before="0" w:after="0" w:line="560" w:lineRule="exact"/>'+
+    '</w:pPr></w:pPrDefault><w:rPrDefault><w:rPr>'+
+    '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="'+bodyFont+'" w:cs="Times New Roman"/>'+
+    '<w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:rPrDefault></w:docDefaults>'+
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>'+
+    '<w:pPr><w:widowControl w:val="1"/><w:spacing w:before="0" w:after="0" w:line="560" w:lineRule="exact"/></w:pPr>'+
+    '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="'+bodyFont+'" w:cs="Times New Roman"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>'+
     '<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/>'+
-    '<w:pPr><w:jc w:val="center"/><w:spacing w:after="360"/></w:pPr>'+
-    '<w:rPr><w:rFonts w:eastAsia="黑体"/><w:b/><w:sz w:val="40"/></w:rPr></w:style>'+
-    '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/>'+
-    '<w:pPr><w:keepNext/><w:spacing w:before="300" w:after="160"/></w:pPr>'+
-    '<w:rPr><w:rFonts w:eastAsia="黑体"/><w:b/><w:sz w:val="30"/></w:rPr></w:style>'+
-    '<w:style w:type="paragraph" w:styleId="Meta"><w:name w:val="Meta"/>'+
-    '<w:pPr><w:spacing w:after="160"/></w:pPr>'+
-    '<w:rPr><w:color w:val="666666"/><w:sz w:val="18"/></w:rPr></w:style>'+
+    '<w:pPr><w:keepNext/><w:jc w:val="center"/><w:spacing w:before="0" w:after="360" w:line="600" w:lineRule="exact"/></w:pPr>'+
+    '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="方正小标宋简体" w:cs="Times New Roman"/><w:sz w:val="44"/><w:szCs w:val="44"/></w:rPr></w:style>'+
+    '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/>'+
+    '<w:pPr><w:keepNext/><w:keepLines/><w:widowControl w:val="1"/><w:outlineLvl w:val="0"/>'+
+    '<w:spacing w:before="240" w:after="120" w:line="560" w:lineRule="exact"/></w:pPr>'+
+    '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="黑体" w:cs="Times New Roman"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>'+
+    '<w:style w:type="paragraph" w:styleId="Meta"><w:name w:val="Meta"/><w:basedOn w:val="Normal"/>'+
+    '<w:pPr><w:keepNext/><w:spacing w:before="0" w:after="120" w:line="480" w:lineRule="exact"/></w:pPr>'+
+    '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="'+bodyFont+'" w:cs="Times New Roman"/><w:color w:val="000000"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style>'+
     '</w:styles>';
 }
 function docxUtf8Bytes(text){
@@ -1920,6 +1995,9 @@ function buildDocxBlob(list,title){
       '<Default Extension="xml" ContentType="application/xml"/>'+
       '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'+
       '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'+
+      '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>'+
+      '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>'+
+      '<Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>'+
       '</Types>'},
     {name:'_rels/.rels',content:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
@@ -1928,8 +2006,17 @@ function buildDocxBlob(list,title){
     {name:'word/_rels/document.xml.rels',content:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
       '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'+
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>'+
+      '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/>'+
+      '<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>'+
       '</Relationships>'},
     {name:'word/styles.xml',content:buildDocxStylesXml()},
+    {name:'word/settings.xml',content:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+      '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+
+      '<w:evenAndOddHeaders/>'+
+      '</w:settings>'},
+    {name:'word/footer1.xml',content:docxFooterXml('odd')},
+    {name:'word/footer2.xml',content:docxFooterXml('even')},
     {name:'word/document.xml',content:buildDocxDocumentXml(list,title)}
   ]);
 }
