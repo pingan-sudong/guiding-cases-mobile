@@ -12,7 +12,7 @@ var LS = {
 var META = window.CASES_META || {};
 var BUILTIN = window.CASES_DATA || [];
 var CACHE_KEY='gc_cases_sync_v1', SYNC_TIME_KEY='gc_sync_time_v1', BUILD_KEY='gc_data_build_v1';
-var LOG_KEY='gc_client_log_v1';
+var LOG_KEY='gc_client_log_v1', EXPORT_SOURCE_KEY='gc_export_source_v1';
 var S = {
   articles: LS.get(CACHE_KEY, null) || BUILTIN,
   state:{ version:META.version||'1.0.0', data_build:LS.get(BUILD_KEY, null)||META.build||'—',
@@ -22,7 +22,8 @@ var S = {
   causes:META.causes||{}, log:META.log||[],
   tab:'all', org:'all', cause:'all', sort:'latest', page:1, pageSize:10,
   selected:new Set(), cur:null, rfs:LS.get('gc_rfs',16), theme:LS.get('gc_theme','light'), busy:false,
-  fmt:'pdf', exportIds:[], notified:false
+  fmt:'pdf', exportIds:[], notified:false,
+  exportSource:LS.get(EXPORT_SOURCE_KEY,'dynamic')==='static'?'static':'dynamic'
 };
 function esc(s){ return (s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function nowStr(){ var d=new Date(),p=function(n){return n<10?'0'+n:''+n;};
@@ -433,8 +434,8 @@ function renderDownloads(){
     var got=dlHas(e.name);
     return '<div class="dl-item org-item"><div class="dl-ic'+(isMd?' md':'')+'">'+(isPdf?'PDF':isMd?'MD':'FILE')+'</div>'+
       '<div class="dl-info"><div class="n">'+esc(e.name)+'</div>'+
-      '<div class="p">'+(e.size?fmtSize(e.size)+' · ':'')+(got?'已下载过，可重新下载':'离线快照')+'</div>'+
-      (got?'<div class="s">可打开或分享；网页无法直开时，可用 WPS 或文件管理查看。</div>':'')+'</div>'+
+      '<div class="p">'+(e.size?fmtSize(e.size)+' · ':'')+(got?'有本页下载记录':'固定版本文件')+'</div>'+
+      (got?'<div class="s">可重新下载；若原文件仍在手机下载目录，也可直接打开或分享。</div>':'')+'</div>'+
       '<div class="dl-actions">'+
       (got?'<button class="dl-open ghost" data-static-open="'+esc(e.name)+'">打开</button>':'')+
       '<button class="dl-open'+(got?' ghost':'')+'" data-dl="'+esc(e.name)+'" data-size="'+(e.size||0)+'">'+(got?'再下':'下载')+'</button>'+
@@ -444,16 +445,28 @@ function renderDownloads(){
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>'+
     '<div><b>保存位置：</b>手机「下载 / Download」目录；也可点“分享”交给 WPS、PDF 阅读器或文件管理。</div>'+
     '</div>';
-  var html=pathHint+renderDynamicExport();
-  html+='<div class="card-sec"><div class="sec-h">离线静态快照 · 首次打包文件</div>'+
-    '<div class="dl-note">该文件只包含打包时的案例，不会随官网新增自动变长。新增案例请使用上方“动态全量导出”，或先在“更新”页同步后再导出。</div>'+
-    main.map(item).join('')+'</div>';
+  var hasStatic=!!(main.length||rest.length);
+  var sourceBar=hasStatic?'<div class="export-source">'+
+      '<label for="exportSource">导出内容</label>'+
+      '<select id="exportSource" aria-label="选择导出内容来源">'+
+      '<option value="dynamic"'+(S.exportSource==='dynamic'?' selected':'')+'>当前同步数据（推荐）</option>'+
+      '<option value="static"'+(S.exportSource==='static'?' selected':'')+'>离线快照 / 预置摘录</option>'+
+      '</select></div>':'';
+  var dynamicWrap='<div id="dynamicExportWrap"'+(S.exportSource==='static'?' class="hidden"':'')+'>'+renderDynamicExport()+'</div>';
+  var staticInner='';
+  if(main.length){
+    staticInner+='<div class="card-sec"><div class="sec-h">离线快照 · 首次打包文件</div>'+
+      '<div class="dl-note">该文件只包含打包时的固定案例数，不会随官网新增自动更新。需要最新数据时，请在上方选择“当前同步数据”，或先在“更新”页同步。</div>'+
+      main.map(item).join('')+'</div>';
+  }
   if(rest.length){
-    html+='<div class="card-sec"><div class="sec-h">自动摘录导出</div>'+
+    staticInner+='<div class="card-sec"><div class="sec-h">自动摘录导出</div>'+
       rest.map(item).join('')+'</div>';
   }
+  var staticWrap=hasStatic?'<div id="staticExportWrap"'+(S.exportSource==='dynamic'?' class="hidden"':'')+'>'+staticInner+'</div>':'';
+  var html=pathHint+sourceBar+dynamicWrap+staticWrap;
   var hist=dlHist();
-  html+='<div class="card-sec"><div class="sec-h">下载记录'+(hist.length?' · '+hist.length+' 条':'')+
+  html+='<div class="card-sec"><div class="sec-h">本页导出记录'+(hist.length?' · '+hist.length+' 条':'')+
     (hist.length?'<button class="up-btn ghost" id="histClear" style="margin-left:auto">清空</button>':'')+'</div>';
   if(hist.length){
     html+=hist.map(function(x,i){
@@ -471,12 +484,22 @@ function renderDownloads(){
         '</div></div>';
     }).join('');
   }else{
-    html+='<div class="dl-note">还没有下载记录。导出或下载后，会在这里显示文件名、大小、时间和操作按钮。</div>';
+    html+='<div class="dl-note">这里只记录当前浏览器中的导出操作，不会自动列出手机“下载”文件夹里的全部文件。导出或下载后，可在这里改名、重新生成或再次下载。</div>';
   }
   html+='</div>';
   $('dlList').innerHTML=html;
   var c=$('histClear');
   if(c) c.onclick=function(){ LS.set(DL_KEY,[]); renderDownloads(); toast('下载记录已清空','文件仍在手机下载文件夹中','✓'); };
+  var sourceSel=$('exportSource');
+  if(sourceSel){
+    sourceSel.onchange=function(){
+      S.exportSource=sourceSel.value==='static'?'static':'dynamic';
+      LS.set(EXPORT_SOURCE_KEY,S.exportSource);
+      var dyn=$('dynamicExportWrap'), stat=$('staticExportWrap');
+      if(dyn) dyn.classList.toggle('hidden',S.exportSource!=='dynamic');
+      if(stat) stat.classList.toggle('hidden',S.exportSource!=='static');
+    };
+  }
   Array.prototype.forEach.call($('dlList').querySelectorAll('[data-dyn-org]'),function(b){
     b.onclick=function(){ exportOrg(b.dataset.dynOrg,b.dataset.fmt); };
   });
