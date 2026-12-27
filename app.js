@@ -538,6 +538,7 @@ function quoteRanges(raw, notes){
 }
 function renderReaderBody(){
   if(!S.cur) return;
+  $('rdBody').classList.remove('markdown-body');
   var a=S.cur, byPi={};
   S.notes.forEach(function(n){
     if(n.caseId!==a.id||!n.quote||n.quote.indexOf('\n')>=0) return;
@@ -658,6 +659,9 @@ function openReader(id){
   var a=caseById(id);
   if(!a){ toast('加载失败','未找到该篇案例','!'); return; }
   S.cur=a;
+  filePreview={name:'',text:'',blob:null,markdown:false};
+  setFilePreviewActions(false);
+  $('rdProgress').textContent='未读';
   $('rdTitle').textContent=a.label+'　'+a.title;
   $('rdMeta').style.display='';
   $('rdMeta').innerHTML='<span class="badge">'+esc(a.label)+'</span><span class="badge topic">'+esc(a.cause||a.source)+'</span>'+
@@ -1084,13 +1088,22 @@ function openBlobUrl(url,name){
   }
   toast('已打开预览','如未自动打开，请在弹出的页面选择“分享/另存为”','✓');
 }
-function presentText(name,text){
+function presentText(name,text,blob){
   closeModal();
+  var isMd=/\.(md|markdown)$/i.test(String(name||''));
+  var content=String(text||'').replace(/\n{3,}/g,'\n\n');
+  filePreview={name:name||'文本',text:content,blob:blob||null,markdown:isMd};
   $('rdTitle').textContent=name;
   $('rdMeta').style.display='none';
-  $('rdBody').textContent=String(text||'').replace(/\n{3,}/g,'\n\n');
+  $('rdProgress').textContent=isMd?'Markdown 预览 · 可 A4 打印/另存 PDF':'文本预览';
+  var body=$('rdBody');
+  body.classList.toggle('markdown-body',isMd);
+  if(isMd) body.innerHTML=markdownToHtml(content);
+  else body.textContent=content;
+  setFilePreviewActions(true);
   applyTheme();
   $('reader').classList.add('show');
+  try{ $('reader').scrollTop=0; }catch(e){}
 }
 function isTextExportName(name){
   return /\.(csv|md|markdown|txt|json)$/i.test(String(name||''));
@@ -1726,6 +1739,156 @@ function renderSources(){
 }
 function renderLog(){
   $('logBox').textContent=S.log.slice().reverse().join('\n')||'暂无日志';
+}
+
+/* ---------- Markdown 阅读、A4 打印 ---------- */
+function safeMdUrl(url){
+  try{ return decodeURIComponent(String(url).replace(/&amp;/g,'&')); }
+  catch(e){ return String(url).replace(/&amp;/g,'&'); }
+}
+function mdInline(text){
+  var s=esc(String(text||''));
+  s=s.replace(/`([^`]+)`/g,'<code>$1</code>');
+  s=s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g,function(m,alt,url){
+    var u=safeMdUrl(url);
+    if(!/^(https?:|data:image\/|\/|#)/i.test(u)) return m;
+    return '<img alt="'+alt+'" src="'+url+'">';
+  });
+  s=s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,function(m,label,url){
+    var u=safeMdUrl(url);
+    if(!/^(https?:|mailto:|\/|#)/i.test(u)) return m;
+    return '<a href="'+url+'" target="_blank" rel="noopener noreferrer">'+label+'</a>';
+  });
+  s=s.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
+  s=s.replace(/(^|[^*])\*([^*\n]+)\*/g,'$1<em>$2</em>');
+  s=s.replace(/~~([^~]+)~~/g,'<del>$1</del>');
+  return s;
+}
+function mdSplitRow(line){
+  return line.replace(/^\||\|$/g,'').split('|').map(function(c){return c.trim();});
+}
+function mdIsSeparator(line){
+  return /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)+\|?\s*$/.test(line);
+}
+function markdownToHtml(src){
+  var lines=String(src||'').replace(/\r\n?/g,'\n').split('\n'), out=[], i=0, inCode=false, code=[];
+  function flushCode(){
+    if(!code.length) return;
+    out.push('<pre><code>'+esc(code.join('\n'))+'</code></pre>');
+    code=[];
+  }
+  while(i<lines.length){
+    var line=lines[i];
+    if(/^```/.test(line.trim())){
+      if(inCode){ flushCode(); inCode=false; } else { inCode=true; }
+      i++; continue;
+    }
+    if(inCode){ code.push(line); i++; continue; }
+    if(!line.trim()){ i++; continue; }
+    var h=/^(#{1,6})\s+(.+)$/.exec(line);
+    if(h){ out.push('<h'+h[1].length+'>'+mdInline(h[2])+'</h'+h[1].length+'>'); i++; continue; }
+    if(/^\s*---+\s*$/.test(line)){ out.push('<hr>'); i++; continue; }
+    if(/^\s*>\s?/.test(line)){
+      var quote=[];
+      while(i<lines.length && /^\s*>\s?/.test(lines[i])){
+        quote.push(lines[i].replace(/^\s*>\s?/,'')); i++;
+      }
+      out.push('<blockquote>'+quote.map(function(x){return '<p>'+mdInline(x)+'</p>';}).join('')+'</blockquote>');
+      continue;
+    }
+    if(/^\s*[-*+]\s+/.test(line)||/^\s*\d+\.\s+/.test(line)){
+      var ordered=/^\s*\d+\.\s+/.test(line), items=[], re=ordered?/^\s*\d+\.\s+/: /^\s*[-*+]\s+/;
+      while(i<lines.length && re.test(lines[i])){
+        items.push('<li>'+mdInline(lines[i].replace(re,''))+'</li>'); i++;
+      }
+      out.push((ordered?'<ol>':'<ul>')+items.join('')+(ordered?'</ol>':'</ul>'));
+      continue;
+    }
+    if(i+1<lines.length && mdIsSeparator(lines[i+1]) && line.indexOf('|')>=0){
+      var head=mdSplitRow(line), rows=[], j=i+2;
+      while(j<lines.length && lines[j].trim() && lines[j].indexOf('|')>=0){
+        rows.push('<tr>'+mdSplitRow(lines[j]).map(function(c){return '<td>'+mdInline(c)+'</td>';}).join('')+'</tr>');
+        j++;
+      }
+      out.push('<table><thead><tr>'+head.map(function(c){return '<th>'+mdInline(c)+'</th>';}).join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>');
+      i=j; continue;
+    }
+    var para=[];
+    while(i<lines.length && lines[i].trim() && !/^(#{1,6})\s+/.test(lines[i]) && !/^\s*>\s?/.test(lines[i])
+      && !/^\s*[-*+]\s+/.test(lines[i]) && !/^\s*\d+\.\s+/.test(lines[i]) && !/^\s*---+\s*$/.test(lines[i])
+      && !/^```/.test(lines[i]) && !(i+1<lines.length && mdIsSeparator(lines[i+1]))){
+      para.push(lines[i].trim()); i++;
+    }
+    out.push('<p>'+mdInline(para.join('<br>'))+'</p>');
+  }
+  flushCode();
+  return '<div class="markdown-body">'+out.join('\n')+'</div>';
+}
+function markdownPrintCss(){
+  return '@page{size:A4;margin:37mm 26mm 35mm 28mm;'+
+    '@bottom-center{content:"— " counter(page) " —";font-family:"SimSun",serif;font-size:9pt;color:#555;}}'+
+    'body{margin:0;color:#000;font-family:"FangSong_GB2312","仿宋_GB2312","FangSong","仿宋","SimSun",serif;font-size:16pt;line-height:1.55;text-align:justify}'+
+    'h1,h2,h3,h4{font-family:"SimHei","黑体","Noto Sans CJK SC",sans-serif;color:#000;line-height:1.45;break-after:avoid;page-break-after:avoid}'+
+    'h1{font-size:22pt;font-weight:normal;text-align:center;margin:0 0 16pt}'+
+    'h2{font-size:16pt;margin:14pt 0 8pt;break-before:page;page-break-before:always}'+
+    'h2:first-of-type{break-before:auto;page-break-before:auto}'+
+    'h3{font-size:15pt;margin:11pt 0 6pt}h4{font-size:14pt;margin:9pt 0 5pt}'+
+    'p{margin:0 0 5pt;text-indent:2em;orphans:2;widows:2}'+
+    'blockquote{margin:7pt 0;padding:4pt 10pt;border-left:3pt solid #8B1A1A;background:#F7F0F0;text-indent:0;break-inside:avoid;page-break-inside:avoid}'+
+    'blockquote p{text-indent:0;margin:2pt 0}'+
+    'ul,ol{margin:5pt 0 7pt;padding-left:2.2em}li{margin:2pt 0;orphans:2;widows:2}'+
+    'table{border-collapse:collapse;width:100%;font-size:10.5pt;line-height:1.45;margin:7pt 0}th,td{border:.6pt solid #333;padding:4pt 5pt;vertical-align:top;text-align:left}'+
+    'thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}'+
+    'pre,code{font-family:Consolas,Menlo,monospace}pre{white-space:pre-wrap;word-break:break-word;background:#f5f5f5;padding:8pt;break-inside:avoid;page-break-inside:avoid}'+
+    'img{max-width:100%;break-inside:avoid}hr{border:0;border-top:.6pt solid #999;margin:10pt 0}'+
+    '.plain-print{white-space:pre-wrap;word-break:break-word;text-indent:2em}';
+}
+function printHtmlDocument(title,htmlBody){
+  var html='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>'+markdownPrintCss()+'</style></head><body>'+htmlBody+'</body></html>';
+  var url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+  var iframe=document.createElement('iframe');
+  iframe.setAttribute('aria-hidden','true');
+  iframe.style.cssText='position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:0;opacity:0;pointer-events:none';
+  document.body.appendChild(iframe);
+  var cleaned=false;
+  function cleanup(){
+    if(cleaned) return; cleaned=true;
+    setTimeout(function(){
+      try{ if(iframe.parentNode) iframe.parentNode.removeChild(iframe); }catch(e){}
+      URL.revokeObjectURL(url);
+    },120000);
+  }
+  iframe.onload=function(){
+    setTimeout(function(){
+      try{
+        iframe.contentWindow.focus();
+        iframe.contentWindow.print();
+      }catch(e){
+        var w=window.open(url,'_blank');
+        if(w) setTimeout(function(){try{w.focus();w.print();}catch(_){}},500);
+      }
+      setTimeout(cleanup,60000);
+    },350);
+  };
+  iframe.src=url;
+  setTimeout(cleanup,180000);
+}
+function printPreviewText(){
+  var name=filePreview.name||'文件';
+  if(filePreview.markdown){
+    printHtmlDocument(name,markdownToHtml(filePreview.text));
+  }else{
+    printHtmlDocument(name,'<pre class="plain-print">'+esc(filePreview.text)+'</pre>');
+  }
+}
+var filePreview={name:'',text:'',blob:null,markdown:false};
+function setFilePreviewActions(isFile){
+  ['rdFav','rdNote','rdPdf','rdDocx','rdMd'].forEach(function(id){
+    var el=$(id); if(el) el.classList.toggle('hidden',isFile);
+  });
+  ['rdPrint','rdSave'].forEach(function(id){
+    var el=$(id); if(el) el.classList.toggle('hidden',!isFile);
+  });
 }
 
 /* ---------- 导出（前端公文版式生成） ---------- */
@@ -2931,6 +3094,31 @@ function bind(){
   $('rdPdf').onclick=function(){ exportOne('pdf'); };
   $('rdDocx').onclick=function(){ exportOne('docx'); };
   $('rdMd').onclick=function(){ exportOne('md'); };
+  $('rdPrint').onclick=function(){
+    if(!filePreview.text){ toast('文件内容未就绪','请重新打开或导出','!'); return; }
+    printPreviewText();
+  };
+  $('rdSave').onclick=async function(){
+    if(!filePreview.text){ toast('文件内容未就绪','请重新打开或导出','!'); return; }
+    var name=filePreview.name||'导出文本.md';
+    var mime=filePreview.markdown?'text/markdown;charset=utf-8':'text/plain;charset=utf-8';
+    try{
+      if(GCFile.supported&&GCFile.saveText){
+        var res=await GCFile.saveText(name,filePreview.text,mime);
+        if(res&&res.uri) toast('已保存',name+'；可在下载记录中打开','✓');
+        else toast('已开始保存',name,'✓');
+      }else{
+        var blob=filePreview.blob||new Blob([filePreview.text],{type:mime});
+        filePreview.blob=blob;
+        await downloadBlob(blob,name);
+        toast('已开始下载',name+'；请在浏览器下载管理中打开','✓');
+      }
+    }catch(e){
+      var fallback=new Blob([filePreview.text],{type:mime});
+      downloadBlob(fallback,name).catch(function(){});
+      toast('保存失败，已尝试浏览器下载',(e&&e.message)||String(e),'!');
+    }
+  };
   $('rdFav').onclick=toggleCurrentFav;
   $('rdNote').onclick=function(){
     openNoteEditor(null,{quote:currentSelectionQuote(),pi:currentSelectionParagraph()});

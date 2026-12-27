@@ -112,6 +112,24 @@ mark{background:#FFF0A8;color:inherit;border-radius:2px;padding:0 1px}
 .reader .r-title{font-size:19px;line-height:1.5;font-weight:700;margin:0;color:var(--ink)}
 .reader .r-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:11.5px;color:var(--ink-2);align-items:center}
 .reader .r-body{font-size:var(--rfs,16px);line-height:var(--rlh,1.95);color:var(--ink);white-space:pre-wrap;text-align:justify;word-break:break-word}
+.reader .r-body.markdown-body{white-space:normal;text-align:left;overflow-wrap:anywhere}
+.reader .r-body.markdown-body h1,.reader .r-body.markdown-body h2,.reader .r-body.markdown-body h3,.reader .r-body.markdown-body h4{font-family:"SimHei","Microsoft YaHei",sans-serif;color:var(--red-700);line-height:1.45;margin:1.25em 0 .55em;break-after:avoid}
+.reader .r-body.markdown-body h1{font-size:1.45em;border-bottom:2px solid var(--red-100);padding-bottom:.3em}
+.reader .r-body.markdown-body h2{font-size:1.28em}
+.reader .r-body.markdown-body h3{font-size:1.14em}
+.reader .r-body.markdown-body p{text-align:justify;margin:.62em 0;text-indent:2em;orphans:2;widows:2}
+.reader .r-body.markdown-body blockquote{margin:.8em 0;padding:.5em .9em;border-left:4px solid var(--gold);background:var(--gold-100);color:#66543A;border-radius:0 10px 10px 0;text-indent:0}
+.reader .r-body.markdown-body blockquote p{text-indent:0}
+.reader .r-body.markdown-body ul,.reader .r-body.markdown-body ol{margin:.6em 0;padding-left:1.5em}
+.reader .r-body.markdown-body li{margin:.3em 0;orphans:2;widows:2}
+.reader .r-body.markdown-body code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.88em;background:#F4ECE8;color:#8B1A1A;border-radius:5px;padding:.12em .35em}
+.reader .r-body.markdown-body pre{background:#2B2020;color:#F7EFE8;padding:13px;border-radius:12px;overflow-x:auto}
+.reader .r-body.markdown-body pre code{background:none;color:inherit;padding:0;white-space:pre-wrap;word-break:break-word}
+.reader .r-body.markdown-body table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;margin:.8em 0;font-size:.86em}
+.reader .r-body.markdown-body th,.reader .r-body.markdown-body td{border:1px solid var(--line-2);padding:7px 9px;text-align:left;vertical-align:top}
+.reader .r-body.markdown-body th{background:var(--red-50);color:var(--red-700)}
+.reader .r-body.markdown-body img{max-width:100%;height:auto;border-radius:10px}
+.reader .r-body.markdown-body hr{border:0;border-top:1px solid var(--line-2);margin:1.2em 0}
 .reader .r-body .sec{font-weight:700;color:var(--red-600);margin-top:.7em;display:block}
 .reader.night{background:#12181F;color:#C9D4DE;min-height:100vh}
 .reader.night .r-title{color:#E6EDF3}.reader.night .r-meta{color:#8A9AA8}.reader.night .r-body .sec{color:#E0A0A0}
@@ -449,6 +467,8 @@ details.more[open] summary::before{content:'▾ '}
       <button class="sbtn pdf" id="rdPdf" title="导出 PDF">PDF</button>
       <button class="sbtn docx" id="rdDocx" title="导出 Word">WORD</button>
       <button class="sbtn md" id="rdMd" title="导出 Markdown">MD</button>
+      <button class="sbtn pdf hidden" id="rdPrint" title="按 A4 公文版式打印或另存 PDF">A4打印</button>
+      <button class="sbtn md hidden" id="rdSave" title="保存或分享当前文本">保存/分享</button>
     </div>
   </div>
 </div>
@@ -543,10 +563,10 @@ details.more[open] summary::before{content:'▾ '}
     }
   }catch(e){ need=true; }
   if(need){
-    document.write('<script src="data.js?v=20261227web7"><\/script>');
+    document.write('<script src="data.js?v=20261227web8"><\/script>');
   }
 })();
 </script>
-<script src="app.js?v=20261227web7"></script>
+<script src="app.js?v=20261227web8"></script>
 </body>
 </html>
