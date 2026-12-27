@@ -1706,17 +1706,13 @@ function renderDownloads(){
       '<label for="exportSource">导出内容</label>'+
       '<select id="exportSource" aria-label="选择导出内容来源">'+
       '<option value="dynamic"'+(S.exportSource==='dynamic'?' selected':'')+'>当前同步数据（推荐）</option>'+
-      '<option value="static"'+(S.exportSource==='static'?' selected':'')+'>离线快照 / 预置摘录</option>'+
+      '<option value="static"'+(S.exportSource==='static'?' selected':'')+'>自动摘录文件</option>'+
       '</select></div>':'';
   var dynamicWrap='<div id="dynamicExportWrap"'+(S.exportSource==='static'?' class="hidden"':'')+'>'+renderDynamicExport()+'</div>';
   var staticInner='';
-  if(main.length){
-    staticInner+='<div class="card-sec"><div class="sec-h">离线快照 · 首次打包文件</div>'+
-      '<div class="dl-note">该文件只包含打包时的固定案例数，不会随官网新增自动更新。需要最新数据时，请在上方选择“当前同步数据”，或先在“更新”页同步。</div>'+
-      main.map(item).join('')+'</div>';
-  }
   if(rest.length){
     staticInner+='<div class="card-sec"><div class="sec-h">自动摘录导出</div>'+
+      '<div class="dl-note">这里是此前自动摘录生成的文件；固定全册 PDF、Markdown 已集中放在上方“固定全册”区域。</div>'+
       rest.map(item).join('')+'</div>';
   }
   var staticWrap=hasStatic?'<div id="staticExportWrap"'+(S.exportSource==='dynamic'?' class="hidden"':'')+'>'+staticInner+'</div>':'';
@@ -1724,21 +1720,33 @@ function renderDownloads(){
   var volCourt=main.filter(function(e){return e.name==='最高人民法院指导性案例全册.pdf';})[0];
   var volJcy=main.filter(function(e){return e.name==='最高人民检察院指导性案例全册.pdf';})[0];
   var volHtml='';
+  var mdNameByPdf={
+    '全部指导性案例.pdf':'全部指导性案例.md',
+    '最高人民法院指导性案例全册.pdf':'最高人民法院指导性案例全册.md',
+    '最高人民检察院指导性案例全册.pdf':'最高人民检察院指导性案例全册.md'
+  };
   if(volAll||volCourt||volJcy){
     function vItem(e,label){
       if(!e) return '';
-      var got=dlHas(e.name);
-      return '<div class="dl-item org-item"><div class="dl-ic">全</div>'+
-        '<div class="dl-info"><div class="n">'+esc(label)+'</div>'+
-        '<div class="p">'+(e.size?fmtSize(e.size)+' · ':'')+(got?'已下载过 · 可直接打开':'固定全册，含封面 / 目录 / 页码')+'</div></div>'+
+      var pdfGot=dlHas(e.name);
+      var mdName=mdNameByPdf[e.name]||'';
+      var md=mdName?main.filter(function(x){return x.name===mdName;})[0]:null;
+      var mdGot=md?dlHas(md.name):false;
+      var sizeText=fmtSize(e.size||0)+(md?' · MD '+fmtSize(md.size||0):'');
+      return '<div class="dl-item org-item full-book-item">'+
+        '<div class="dl-ic">全</div>'+
+        '<button type="button" class="dl-info book-open" data-static-open="'+esc(e.name)+'" aria-label="预览'+esc(label)+' PDF">'+
+          '<span class="n">'+esc(label)+'</span>'+
+          '<span class="p">'+esc(sizeText)+' · 含封面 / 目录 / 页码；点标题可预览</span>'+
+        '</button>'+
         '<div class="dl-actions">'+
-        '<button class="dl-open ghost" data-static-open="'+esc(e.name)+'">打开</button>'+
-        '<button class="dl-open'+(got?' ghost':'')+'" data-dl="'+esc(e.name)+'" data-size="'+(e.size||0)+'">'+(got?'重新下载':'一键下载')+'</button>'+
-        '</div></div>';
+          '<button class="dl-open" data-dl="'+esc(e.name)+'" data-size="'+(e.size||0)+'" data-open-cached="1">'+(pdfGot?'打开PDF':'下载PDF')+'</button>'+
+          (md?'<button class="dl-open ghost" data-dl="'+esc(md.name)+'" data-size="'+(md.size||0)+'" data-open-cached="1">'+(mdGot?'打开MD':'下载MD')+'</button>':'')+
+        '</div>'+
+      '</div>';
     }
-    volHtml='<div class="card-sec"><div class="sec-h">一键下载全册'+
-      '<button class="up-btn" id="dlAllBooks" style="margin-left:auto">全部下载</button></div>'+
-      '<div class="dl-note">三个全册一次打包下载到手机「下载 / Download」目录：全库、最高院、最高检各一册（PDF + 同名 MD）。</div>'+
+    volHtml='<div class="card-sec"><div class="sec-h">固定全册</div>'+
+      '<div class="dl-note">PDF 与同名 Markdown 可分别下载；固定版本不随官网更新，需要最新案例请使用上方“当前同步数据”。</div>'+
       vItem(volAll,'全部指导性案例（最高法 + 最高检）')+
       vItem(volCourt,'最高人民法院指导性案例全册')+
       vItem(volJcy,'最高人民检察院指导性案例全册')+
@@ -1794,12 +1802,6 @@ function renderDownloads(){
   });
   var nativeRefresh=$('nativeRefresh');
   if(nativeRefresh) nativeRefresh.onclick=renderNativeFiles;
-  var dab=$('dlAllBooks');
-  if(dab) dab.onclick=function(){
-    var picks=main.filter(function(e){return /全册\.pdf$|全部指导性案例\.pdf$/.test(e.name);});
-    toast('开始依次下载','共 '+picks.length+' 个全册 PDF，请留意浏览器下载提示','✓');
-    picks.forEach(function(e,i){ setTimeout(function(){ dlStatic(e.name,e.size||0); }, i*900); });
-  };
   var sourceSel=$('exportSource');
   if(sourceSel){
     sourceSel.onchange=function(){
@@ -1814,7 +1816,14 @@ function renderDownloads(){
     b.onclick=function(){ exportOrg(b.dataset.dynOrg,b.dataset.fmt); };
   });
   Array.prototype.forEach.call($('dlList').querySelectorAll('[data-dl]'),function(b){
-    b.onclick=function(){ dlStatic(b.dataset.dl,+b.dataset.size||0); };
+    b.onclick=function(){
+      var name=b.dataset.dl;
+      if(b.dataset.openCached==='1'&&!GCFile.supported&&dlHas(name)){
+        openStaticFile(name);
+        return;
+      }
+      dlStatic(name,+b.dataset.size||0);
+    };
   });
   Array.prototype.forEach.call($('dlList').querySelectorAll('[data-static-open]'),function(b){
     b.onclick=function(){ openStaticFile(b.dataset.staticOpen); };
