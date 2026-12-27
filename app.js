@@ -42,7 +42,10 @@ var GCFile = (function(){
     catch(e){ res={ok:false,msg:'原生返回结果解析失败'}; }
     if(res.ok) cb.resolve(res); else cb.reject(new Error(res.msg||res.message||'原生文件操作失败'));
   };
-  function native(){ return window.GCFile || window.GCNative || window.AndroidDownload || null; }
+  function native(){
+    // GCFile 是本文件的 Promise 封装；真实安卓桥只使用 GCNative/GCAndroid。
+    return window.GCNative || window.GCAndroid || window.AndroidDownload || null;
+  }
   function hasMethod(names){
     var b=native(); if(!b) return null;
     for(var i=0;i<names.length;i++){ if(typeof b[names[i]]==='function') return names[i]; }
@@ -149,8 +152,21 @@ var GCFile = (function(){
     var m=hasMethod(['generatePdf','exportPdfNative','createPdf']);
     if(!m) return Promise.reject(new Error('当前安卓版本不支持原生 PDF 生成'));
     var args=[title,name,casesJson];
-    if(m==='generatePdf'&&taskId) args.push(taskId);
+    var arity=native()&&typeof native()[m]==='function'?native()[m].length:0;
+    if(m==='generatePdf'&&taskId&&arity>=5) args.push(taskId);
     return invoke(m,args,0,taskId);
+  }
+  function generateDocx(title,name,casesJson,taskId){
+    var m=hasMethod(['generateDocx']);
+    if(!m) return Promise.reject(new Error('当前安卓版本不支持 Word 生成'));
+    var args=[title,name,casesJson];
+    var arity=native()&&typeof native()[m]==='function'?native()[m].length:0;
+    if(taskId&&arity>=5) args.push(taskId);
+    return invoke(m,args,0,taskId);
+  }
+  function generateDocxFromCache(title,name,cacheId,taskId){
+    if(!hasMethod('generateDocxFromCache')) return Promise.reject(new Error('当前安卓版本不支持分块 Word 生成'));
+    return invoke('generateDocxFromCache',[title,name,cacheId,taskId],0,taskId);
   }
   function writeCacheChunk(cacheId,text,append){
     if(!hasMethod('writeCacheChunk')) return Promise.reject(new Error('当前安卓版本不支持分块写入'));
@@ -200,7 +216,7 @@ var GCFile = (function(){
       hasMethod(['deleteFile','deleteDownloadFile']) || hasMethod(['openFile','openDownload'])));
   }
   return {
-    supported:supported(), mimeFor:mimeOf, isText:isTextMime,
+    supported:supported(), hasMethod:hasMethod, isNative:!!native(), mimeFor:mimeOf, isText:isTextMime,
     saveText:saveText, saveBlob:saveBlob, saveUrl:saveUrl, cancelDownload:cancelDownload,
     open:open, readText:readText, share:share, generatePdf:generatePdf,
     generateDocx:generateDocx, generateDocxFromCache:generateDocxFromCache,
@@ -209,6 +225,7 @@ var GCFile = (function(){
     remove:remove, list:list, invoke:invoke
   };
 })();
+try { window.GCFile = GCFile; } catch (e) {}
 
 var LS = {
   get:function(k,d){ try{ var v=localStorage.getItem(k); return v===null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -1964,20 +1981,12 @@ function finishNativeExport(requestedName,res,meta){
   renderDownloads();
   showNativeFileActions(actual,res,meta);
 }
-function generateDocx(title,name,casesJson,taskId){
-  if(!hasMethod('generateDocx')) return Promise.reject(new Error('当前安卓版本不支持 Word 生成'));
-  return invoke('generateDocx',[title,name,casesJson,taskId],0,taskId);
-}
-function generateDocxFromCache(title,name,cacheId,taskId){
-  if(!hasMethod('generateDocxFromCache')) return Promise.reject(new Error('当前安卓版本不支持分块 Word 生成'));
-  return invoke('generateDocxFromCache',[title,name,cacheId,taskId],0,taskId);
-}
 async function generateNativeOffice(kind,title,name,list,onProgress,token){
   var json=JSON.stringify(list||[]);
   var taskId='gc_'+kind+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
   if(token) token.taskId=taskId;
-  var useCache=json.length>120000&&GCFile.writeTextInChunks&&
-    (kind==='pdf'?GCFile.generatePdfFromCache:GCFile.generateDocxFromCache);
+  var useCache=json.length>120000&&GCFile.hasMethod('writeCacheChunk')&&GCFile.hasMethod('saveCacheAs')&&
+    (kind==='pdf'?GCFile.hasMethod('generatePdfFromCache'):GCFile.hasMethod('generateDocxFromCache'));
   if(useCache){
     var cacheId=kind+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
     await GCFile.writeTextInChunks(cacheId,json,onProgress,function(){
@@ -2002,7 +2011,7 @@ async function exportTextNativeOrBlob(content,name,meta,mime,blobType){
   };
   try{
     var res=null;
-    var canChunk=GCFile.writeTextInChunks&&GCFile.saveCacheAs;
+    var canChunk=GCFile.hasMethod('writeCacheChunk')&&GCFile.hasMethod('saveCacheAs');
     if(GCFile.supported&&GCFile.saveText&&String(content||'').length>120000&&canChunk){
       var cacheId='txt_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
       await GCFile.writeTextInChunks(cacheId,content,function(done,total){
@@ -2036,7 +2045,8 @@ function doExport(ids,fmt,opts){
   var list=S.exportIds.map(function(id){ return S.articles.filter(function(x){return x.id===id;})[0]; }).filter(Boolean);
   if(!list.length){ toast('没有可导出的案例','','!'); return; }
   var n=list.length, all=n===S.articles.length;
-  if((fmt||'pdf')==='pdf' && n>=200 && !GCFile.generatePdf && !opts.allowLargePdf){
+  var nativePdfReady=GCFile.hasMethod('generatePdf')||GCFile.hasMethod('generatePdfFromCache');
+  if((fmt||'pdf')==='pdf' && n>=200 && !nativePdfReady && !opts.allowLargePdf){
     var offlinePdf=(S.exports||[]).filter(function(e){return e&&e.main&&/\.pdf$/i.test(e.file||e.name||e.url||'');})[0];
     openModal('<h3>长篇 PDF 可能导致应用闪退</h3>'+
       '<p class="sub">当前选择了 '+n+' 篇案例。网页生成整本 PDF 时会同时占用正文、字体和排版内存，安卓 WebView 可能因内存不足被系统回收。建议优先使用已打包的离线 PDF，或改用 Markdown/CSV。</p>'+
@@ -2067,12 +2077,12 @@ function doExport(ids,fmt,opts){
     return;
   }
   var title=opts.title||(all?'导出全部 '+n+' 篇案例':'导出已选 '+n+' 篇案例');
-  var env=GCFile.generatePdf
+  var env=nativePdfReady
     ? '<div class="env-tip ok">✓ 安卓原生导出：使用系统排版和下载目录，不加载网页 PDF 字体库；生成后可直接打开、分享。</div>'
     : (canRealDownload()
       ? '<div class="env-tip ok">✓ 当前环境支持生成文件，并可直接分享/打开</div>'
       : '<div class="env-tip warn">当前为微信/内置浏览器；若系统拦截下载，请用系统浏览器打开，或在生成后点“打开/分享”</div>');
-  var largeWarn=(!GCFile.generatePdf&&n>=100)?'<div class="env-tip warn">本次为长篇导出：PDF 需逐篇排版，可能持续数十秒；若手机内存不足，可先导出 MD，或按机关/筛选结果分批导出。</div>':'';
+  var largeWarn=(!nativePdfReady&&n>=100)?'<div class="env-tip warn">本次为长篇导出：PDF 需逐篇排版，可能持续数十秒；若手机内存不足，可先导出 MD，或按机关/筛选结果分批导出。</div>':'';
   var stamp=nowStr().replace(/[- :]/g,'');
   var defaultBase=(opts.filePrefix||'指导性案例库')+'_'+stamp+'_'+n+'篇';
   var nameBase=sanitizeFileName(opts.nameBase||defaultBase,defaultBase);
@@ -2126,7 +2136,7 @@ function doExport(ids,fmt,opts){
         exportTextNativeOrBlob(csv,t,csvMeta,'text/csv;charset=utf-8','text/csv;charset=utf-8');
         toast('CSV 正在保存',n+' 条；完成后可直接打开或用 Excel/WPS 分享','✓');
       }catch(e){ toast('CSV 生成失败',e.message||String(e),'!'); }
-    }else if(S.fmt==='docx'&&!GCFile.generateDocx){
+    }else if(S.fmt==='docx'&&!GCFile.hasMethod('generateDocx')&&!GCFile.hasMethod('generateDocxFromCache')){
       try{
         var wordHtml=buildWordHtml(list,title.replace(/^导出/,''));
         var wordMeta={count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen};
@@ -2134,7 +2144,7 @@ function doExport(ids,fmt,opts){
           'application/msword;charset=utf-8','application/msword;charset=utf-8');
         toast('Word 正在保存',n+' 篇；若系统未识别为 docx，请用 WPS/Word 打开','✓');
       }catch(e){ toast('Word 生成失败',e.message||String(e),'!'); }
-    }else if(S.fmt==='docx'||GCFile.generatePdf){
+    }else if(S.fmt==='docx'||nativePdfReady){
       var nativeFmt=S.fmt==='docx'?'docx':'pdf';
       var nativeToken={cancelled:false};
       activePdfExport=nativeToken;
