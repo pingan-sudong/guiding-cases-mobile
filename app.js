@@ -318,6 +318,7 @@ var S = {
   sources:META.sources||[], exports:(META.exports&&META.exports.length?META.exports:DEFAULT_EXPORTS),
   causes:META.causes||{}, log:META.log||[],
   tab:'all', org:'all', cause:'all', sort:'latest', page:1, pageSize:10,
+  dlHistoryPage:1, nativeFilePage:1, dlFixedOpen:false, dlHistoryOpen:false, dlScope:'all',
   selected:new Set(), cur:null, rfs:LS.get('gc_rfs',16), theme:LS.get('gc_theme','light'), busy:false,
   fmt:GCFile.isNative?'docx':'pdf', exportIds:[], notified:false,
   favs:LS.get(FAV_KEY,[])||[], notes:LS.get(NOTE_KEY,[])||[], progress:LS.get(PROGRESS_KEY,{})||{},
@@ -483,6 +484,32 @@ function renderPager(){
   $('pager').innerHTML=out;
   Array.prototype.forEach.call($('pager').querySelectorAll('[data-pg]'),function(b){
     b.onclick=function(){ S.page=+b.dataset.pg; renderList(); renderPager(); window.scrollTo({top:0,behavior:'smooth'}); };
+  });
+}
+function compactPagerHtml(total,page,pageSize,extraClass){
+  var pages=Math.max(1,Math.ceil(total/pageSize));
+  if(pages<=1) return '';
+  var tokens=[], last=0;
+  for(var p=1;p<=pages;p++){
+    if(p===1||p===pages||Math.abs(p-page)<=1){
+      if(last&&p-last>1) tokens.push('<span class="gap">…</span>');
+      tokens.push('<button type="button" class="'+(p===page?'active':'')+'" data-page="'+p+'">'+p+'</button>');
+      last=p;
+    }
+  }
+  return '<div class="pager dl-pager '+(extraClass||'')+'">'+
+    '<button type="button" data-page="'+Math.max(1,page-1)+'"'+(page<=1?' disabled':'')+'>‹</button>'+
+    tokens.join('')+
+    '<button type="button" data-page="'+Math.min(pages,page+1)+'"'+(page>=pages?' disabled':'')+'>›</button>'+
+  '</div>';
+}
+function bindPager(container,onPage){
+  if(!container) return;
+  Array.prototype.forEach.call(container.querySelectorAll('[data-page]'),function(b){
+    b.onclick=function(){
+      if(b.disabled) return;
+      onPage(+b.dataset.page);
+    };
   });
 }
 function togglePick(id){
@@ -1646,10 +1673,17 @@ function renderNativeFiles(){
   GCFile.list().then(function(files){
     if(!$('nativeFileList')) return;
     if(!files.length){
+      S.nativeFilePage=1;
       box.innerHTML='<div class="dl-note">下载目录中暂未发现本应用保存的文件。通过本页下载或导出的 CSV、MD、PDF、JSON 会显示在这里。</div>';
       return;
     }
-    box.innerHTML=files.map(function(f){
+    var pageSize=10;
+    var pages=Math.max(1,Math.ceil(files.length/pageSize));
+    if(S.nativeFilePage<1) S.nativeFilePage=1;
+    if(S.nativeFilePage>pages) S.nativeFilePage=pages;
+    var start=(S.nativeFilePage-1)*pageSize;
+    var pageFiles=files.slice(start,start+pageSize);
+    box.innerHTML=pageFiles.map(function(f){
       var name=f.name||f.displayName||'未命名文件';
       var mime=f.mime||GCFile.mimeFor(name);
       var isPdf=/pdf/i.test(mime+name), isMd=/markdown/i.test(mime+name)||/\.md$/i.test(name), isCsv=/csv/i.test(mime+name)||/\.csv$/i.test(name);
@@ -1663,7 +1697,12 @@ function renderNativeFiles(){
         '<button class="dl-open ghost" data-native-open="'+esc(target)+'" data-native-name="'+esc(name)+'" data-native-mime="'+esc(mime)+'">打开</button>'+
         '<button class="dl-open danger" data-native-del="'+esc(name)+'" data-native-uri="'+esc(target)+'">删除</button>'+
         '</div></div>';
-    }).join('');
+    }).join('')+compactPagerHtml(files.length,S.nativeFilePage,pageSize,'dl-native-pager');
+    bindPager(box,function(page){
+      S.nativeFilePage=page;
+      renderNativeFiles();
+      box.scrollIntoView({behavior:'smooth',block:'start'});
+    });
     Array.prototype.forEach.call(box.querySelectorAll('[data-native-open]'),function(b){
       b.onclick=function(){
         var target=b.dataset.nativeOpen;
@@ -1701,25 +1740,41 @@ function renderDownloads(){
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>'+
     '<div><b>保存位置：</b>手机「下载 / Download」目录；也可点“分享”交给 WPS、PDF 阅读器或文件管理。</div>'+
     '</div>';
-  var hasStatic=!!(main.length||rest.length);
-  var sourceBar=hasStatic?'<div class="export-source">'+
-      '<label for="exportSource">导出内容</label>'+
-      '<select id="exportSource" aria-label="选择导出内容来源">'+
-      '<option value="dynamic"'+(S.exportSource==='dynamic'?' selected':'')+'>当前同步数据（推荐）</option>'+
-      '<option value="static"'+(S.exportSource==='static'?' selected':'')+'>自动摘录文件</option>'+
-      '</select></div>':'';
-  var dynamicWrap='<div id="dynamicExportWrap"'+(S.exportSource==='static'?' class="hidden"':'')+'>'+renderDynamicExport()+'</div>';
-  var staticInner='';
-  if(rest.length){
-    staticInner+='<div class="card-sec"><div class="sec-h">自动摘录导出</div>'+
-      '<div class="dl-note">这里是此前自动摘录生成的文件；固定全册 PDF、Markdown 已集中放在上方“固定全册”区域。</div>'+
-      rest.map(item).join('')+'</div>';
+  var total=S.articles.length;
+  var countCourt=orgExportIds('最高法').length;
+  var countJcy=orgExportIds('最高检').length;
+  var selectedCount=S.selected.size;
+  if(['all','最高法','最高检','selected'].indexOf(S.dlScope)<0) S.dlScope='all';
+  if(S.dlScope==='selected'&&!selectedCount) S.dlScope='all';
+  if(['pdf','docx','md'].indexOf(S.fmt)<0) S.fmt='pdf';
+  function scopeButton(key,label,count,disabled){
+    return '<button type="button" class="seg-btn'+(S.dlScope===key?' active':'')+(disabled?' is-disabled':'')+'" data-scope="'+key+'"'+(disabled?' aria-disabled="true"':'')+'>'+
+      '<span>'+label+'</span><b>'+count+'</b></button>';
   }
-  var staticWrap=hasStatic?'<div id="staticExportWrap"'+(S.exportSource==='dynamic'?' class="hidden"':'')+'>'+staticInner+'</div>':'';
+  var builder='<div class="card-sec export-builder">'+
+    '<div class="eb-title">导出范围</div>'+
+    '<div class="seg scope" id="dlScopeSeg">'+
+      scopeButton('all','全部',total,false)+
+      scopeButton('最高法','最高法',countCourt,false)+
+      scopeButton('最高检','最高检',countJcy,false)+
+      scopeButton('selected','已选',selectedCount,!selectedCount)+
+    '</div>'+
+    '<div class="eb-title">文件格式</div>'+
+    '<div class="seg format" id="dlFmtSeg">'+
+      '<button type="button" class="seg-btn'+(S.fmt==='pdf'?' active':'')+'" data-fmt="pdf"><span>PDF</span><b>A4 排版</b></button>'+
+      '<button type="button" class="seg-btn'+(S.fmt==='docx'?' active':'')+'" data-fmt="docx"><span>WORD</span><b>公文版式</b></button>'+
+      '<button type="button" class="seg-btn'+(S.fmt==='md'?' active':'')+'" data-fmt="md"><span>MD</span><b>Markdown</b></button>'+
+    '</div>'+
+    '<button type="button" class="eb-primary" id="dlGenerate">生成并下载</button>'+
+    '<div class="eb-foot">'+
+      '<button type="button" class="csv-btn" id="dlCsvList">导出当前筛选清单 CSV</button>'+
+      '<p class="eb-note">长文自动分批，PDF 失败可转 Word；CSV 只导出清单字段，不包含案例正文。</p>'+
+    '</div>'+
+  '</div>';
   var volAll=main.filter(function(e){return e.name==='全部指导性案例.pdf';})[0];
   var volCourt=main.filter(function(e){return e.name==='最高人民法院指导性案例全册.pdf';})[0];
   var volJcy=main.filter(function(e){return e.name==='最高人民检察院指导性案例全册.pdf';})[0];
-  var volHtml='';
+  var fixedInner='';
   var mdNameByPdf={
     '全部指导性案例.pdf':'全部指导性案例.md',
     '最高人民法院指导性案例全册.pdf':'最高人民法院指导性案例全册.md',
@@ -1745,19 +1800,33 @@ function renderDownloads(){
         '</div>'+
       '</div>';
     }
-    volHtml='<div class="card-sec"><div class="sec-h">固定全册</div>'+
-      '<div class="dl-note">PDF 与同名 Markdown 可分别下载；固定版本不随官网更新，需要最新案例请使用上方“当前同步数据”。</div>'+
-      vItem(volAll,'全部指导性案例（最高法 + 最高检）')+
+    var fixedItems=vItem(volAll,'全部指导性案例（最高法 + 最高检）')+
       vItem(volCourt,'最高人民法院指导性案例全册')+
-      vItem(volJcy,'最高人民检察院指导性案例全册')+
-      '</div>';
+      vItem(volJcy,'最高人民检察院指导性案例全册');
+    fixedInner+='<div class="dl-note">PDF 与同名 Markdown 可分别下载；固定版本不随官网更新，需要最新案例请使用上方导出范围。</div>'+fixedItems;
   }
-  var html=pathHint+volHtml+sourceBar+dynamicWrap+staticWrap;
+  if(rest.length){
+    fixedInner+='<div class="dl-subtitle">自动摘录导出</div>'+rest.map(item).join('');
+  }
+  var fixedCount=main.length+rest.length;
+  var fixedDetails=fixedInner?
+    '<details class="dl-collapse" id="fixedCollapse"'+(S.dlFixedOpen?' open':'')+'>'+
+      '<summary>固定版本与自动摘录<span class="count-pill">'+fixedCount+' 个文件</span><span class="chev">⌄</span></summary>'+
+      '<div class="dl-collapse-body">'+fixedInner+'</div>'+
+    '</details>':'';
   var hist=dlHist();
-  html+='<div class="card-sec"><div class="sec-h">本页导出记录'+(hist.length?' · '+hist.length+' 条':'')+
-    (hist.length?'<button class="up-btn ghost" id="histClear" style="margin-left:auto">清空</button>':'')+'</div>';
+  var histPageSize=10;
+  var histPages=Math.max(1,Math.ceil(hist.length/histPageSize));
+  if(S.dlHistoryPage<1) S.dlHistoryPage=1;
+  if(S.dlHistoryPage>histPages) S.dlHistoryPage=histPages;
+  var histStart=(S.dlHistoryPage-1)*histPageSize;
+  var histPageItems=hist.slice(histStart,histStart+histPageSize);
+  var historyBody='';
   if(hist.length){
-    html+=hist.map(function(x,i){
+    historyBody+='<div class="dl-history-head"><div class="dl-subtitle">本页导出记录 · '+hist.length+' 条</div>'+
+      '<button type="button" class="up-btn ghost" id="histClear">清空</button></div>';
+    historyBody+=histPageItems.map(function(x,pageIndex){
+      var i=histStart+pageIndex;
       var isPdf=/\.pdf$/i.test(x.name), isMd=/\.md$/i.test(x.name), isCsv=/\.csv$/i.test(x.name);
       var live=!!liveUrls[x.name];
       return '<div class="dl-item org-item"><div class="dl-ic'+(isMd?' md':isCsv?' csv':'')+'">'+exportKindLabel(x.name,x.fmt,x.mime)+'</div>'+
@@ -1772,17 +1841,36 @@ function renderDownloads(){
         (live?'<button class="dl-open ghost" data-live="'+esc(x.name)+'">分享</button>':'')+
         '<button class="dl-open danger" data-del-hist="'+esc(x.name)+'">删除</button>'+
         '</div></div>';
-    }).join('');
+    }).join('')+compactPagerHtml(hist.length,S.dlHistoryPage,histPageSize,'dl-hist-pager');
   }else{
-    html+='<div class="dl-note">这里只记录当前浏览器中的导出操作，不会自动列出手机“下载”文件夹里的全部文件。导出或下载后，可在这里改名、重新生成或再次下载。</div>';
+    historyBody+='<div class="dl-note">这里只记录当前浏览器中的导出操作，不会自动列出手机“下载”文件夹里的全部文件。导出或下载后，可在这里改名、重新生成或再次下载。</div>';
   }
-  html+='</div>';
-  html+='<div class="card-sec'+(GCFile.supported?'':' hidden')+'">'+
-    '<div class="sec-h">本机下载目录'+
-      '<button class="up-btn ghost" id="nativeRefresh" style="margin-left:auto;padding:6px 10px">刷新</button>'+
-    '</div><div id="nativeFileList"></div></div>';
+  if(GCFile.supported){
+    historyBody+='<div class="dl-history-head"><div class="dl-subtitle">本机下载目录</div>'+
+      '<button type="button" class="up-btn ghost" id="nativeRefresh">刷新</button></div>'+
+      '<div id="nativeFileList"></div>';
+  }
+  var historyDetails='<details class="dl-collapse" id="historyCollapse"'+(S.dlHistoryOpen?' open':'')+'>'+
+    '<summary>下载历史与本机文件<span class="count-pill">'+hist.length+' 条记录</span><span class="chev">⌄</span></summary>'+
+    '<div class="dl-collapse-body">'+historyBody+'</div>'+
+  '</details>';
+  var html=pathHint+builder+fixedDetails+historyDetails;
   $('dlList').innerHTML=html;
   renderNativeFiles();
+  Array.prototype.forEach.call(['fixedCollapse','historyCollapse'],function(id){
+    var el=$(id);
+    if(el) el.addEventListener('toggle',function(){
+      if(id==='fixedCollapse') S.dlFixedOpen=el.open;
+      else S.dlHistoryOpen=el.open;
+    });
+  });
+  bindPager(document.querySelector('#historyCollapse .dl-hist-pager'),function(page){
+    S.dlHistoryPage=page;
+    S.dlHistoryOpen=true;
+    renderDownloads();
+    var panel=$('historyCollapse');
+    if(panel) panel.scrollIntoView({behavior:'smooth',block:'start'});
+  });
   var c=$('histClear');
   if(c) c.onclick=function(){
     Object.keys(liveUrls).forEach(function(name){
@@ -1791,6 +1879,7 @@ function renderDownloads(){
       delete liveBlobs[name];
     });
     LS.set(DL_KEY,[]);
+    S.dlHistoryPage=1;
     renderDownloads();
     toast('下载记录已清空','手机下载目录中的原文件仍需手动删除','✓');
   };
@@ -1802,19 +1891,71 @@ function renderDownloads(){
   });
   var nativeRefresh=$('nativeRefresh');
   if(nativeRefresh) nativeRefresh.onclick=renderNativeFiles;
-  var sourceSel=$('exportSource');
-  if(sourceSel){
-    sourceSel.onchange=function(){
-      S.exportSource=sourceSel.value==='static'?'static':'dynamic';
-      LS.set(EXPORT_SOURCE_KEY,S.exportSource);
-      var dyn=$('dynamicExportWrap'), stat=$('staticExportWrap');
-      if(dyn) dyn.classList.toggle('hidden',S.exportSource!=='dynamic');
-      if(stat) stat.classList.toggle('hidden',S.exportSource!=='static');
+  var scopeSeg=$('dlScopeSeg'), fmtSeg=$('dlFmtSeg'), genBtn=$('dlGenerate');
+  function updateDlBuilder(){
+    var labels={
+      all:'生成全部 '+total+' 篇',
+      '最高法':'生成最高法 '+countCourt+' 篇',
+      '最高检':'生成最高检 '+countJcy+' 篇',
+      selected:'导出已选 '+selectedCount+' 篇'
+    };
+    if(genBtn) genBtn.textContent=labels[S.dlScope]||labels.all;
+    if(scopeSeg){
+      Array.prototype.forEach.call(scopeSeg.querySelectorAll('[data-scope]'),function(b){
+        var active=b.dataset.scope===S.dlScope;
+        b.classList.toggle('active',active);
+        b.setAttribute('aria-pressed',active?'true':'false');
+      });
+    }
+    if(fmtSeg){
+      Array.prototype.forEach.call(fmtSeg.querySelectorAll('[data-fmt]'),function(b){
+        var active=b.dataset.fmt===S.fmt;
+        b.classList.toggle('active',active);
+        b.setAttribute('aria-pressed',active?'true':'false');
+      });
+    }
+  }
+  updateDlBuilder();
+  if(scopeSeg){
+    scopeSeg.onclick=function(e){
+      var b=e.target.closest('[data-scope]');
+      if(!b) return;
+      var scope=b.dataset.scope;
+      if(scope==='selected'&&!selectedCount){
+        toast('还没有勾选案例','可在案例列表勾选，或直接导出全部','!');
+        return;
+      }
+      S.dlScope=scope;
+      updateDlBuilder();
     };
   }
-  Array.prototype.forEach.call($('dlList').querySelectorAll('[data-dyn-org]'),function(b){
-    b.onclick=function(){ exportOrg(b.dataset.dynOrg,b.dataset.fmt); };
-  });
+  if(fmtSeg){
+    fmtSeg.onclick=function(e){
+      var b=e.target.closest('[data-fmt]');
+      if(!b) return;
+      S.fmt=b.dataset.fmt;
+      updateDlBuilder();
+    };
+  }
+  if(genBtn){
+    genBtn.onclick=function(){
+      if(S.dlScope==='selected'){
+        if(!selectedCount){
+          toast('还没有勾选案例','可在案例列表勾选，或直接导出全部','!');
+          return;
+        }
+        doExport(null,S.fmt,{
+          title:'导出已选案例 '+selectedCount+' 篇',
+          filePrefix:'指导性案例已选',
+          dynamic:true
+        });
+      }else{
+        exportOrg(S.dlScope==='最高法'||S.dlScope==='最高检'?S.dlScope:'all',S.fmt);
+      }
+    };
+  }
+  var csvListBtn=$('dlCsvList');
+  if(csvListBtn) csvListBtn.onclick=exportFilteredCsv;
   Array.prototype.forEach.call($('dlList').querySelectorAll('[data-dl]'),function(b){
     b.onclick=function(){
       var name=b.dataset.dl;
@@ -2885,7 +3026,9 @@ function finishGeneratedExport(blob,name,size,meta){
   if(!meta.dynamic){
     S.selected.clear(); renderSelbar(); renderList();
   }
+  S.dlHistoryPage=1;
   var savePromise=downloadBlob(blob,name).catch(function(){ return null; });
+  if(!GCFile.supported) savePromise.then(renderDownloads);
   showBlobActions(name,blob,{preview:/\.pdf$/i.test(name),autoSave:true,savePromise:savePromise});
 }
 function finishNativeExport(requestedName,res,meta){
@@ -2974,10 +3117,44 @@ async function exportTextNativeOrBlob(content,name,meta,mime,blobType){
     }
   }
 }
+function exportCsvByIds(ids,title,filePrefix){
+  var requested=(ids||[]).filter(Boolean);
+  if(!requested.length){
+    toast('没有可导出的案例清单','请先勾选案例或调整筛选条件','!');
+    return;
+  }
+  var byId={};
+  S.articles.forEach(function(a){ byId[a.id]=a; });
+  var missing=requested.filter(function(id){ return !byId[id]; });
+  if(missing.length){
+    toast('有 '+missing.length+' 篇不在当前数据中','请先同步数据或重新选择案例；不会静默少导。','!');
+    return;
+  }
+  var list=requested.map(function(id){ return byId[id]; });
+  var stamp=nowStr().replace(/[- :]/g,'');
+  var name=ensureFileExt(sanitizeFileName(filePrefix||'指导性案例清单'+'_'+stamp+'_'+list.length+'条'),'csv');
+  var csv=buildCSV(list);
+  var blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+  finishGeneratedExport(blob,name,blob.size,{
+    fmt:'csv',
+    count:list.length,
+    dynamic:true,
+    source:'csv',
+    title:title||('导出案例清单 '+list.length+' 条'),
+    regen:{
+      ids:list.map(function(a){return a.id;}),
+      fmt:'csv',
+      title:title||('导出案例清单 '+list.length+' 条'),
+      filePrefix:filePrefix||'指导性案例清单'
+    }
+  });
+}
 function doExport(ids,fmt,opts){
   opts=opts||{};
-  // CSV 已从新导出入口移除；历史 CSV 调用统一改走 Markdown。
-  if(fmt==='csv') fmt='md';
+  if(fmt==='csv'){
+    exportCsvByIds(ids||Array.from(S.selected),opts.title,opts.filePrefix);
+    return;
+  }
   fmt=fmt||S.fmt||(GCFile.isNative?'docx':'pdf');
   S.exportIds=ids||Array.from(S.selected); S.fmt=fmt; S.exportOpts=opts;
   if(!S.exportIds.length){ toast('请先勾选案例','或在阅读页点「导出本条」','!'); return; }
@@ -3297,29 +3474,17 @@ function exportCurrent(){
 function exportSelectedCsv(){
   var ids=filtered().filter(function(a){return S.selected.has(a.id);}).map(function(a){return a.id;});
   if(!ids.length){ toast('请先勾选案例','或使用“清单CSV”导出当前筛选结果','!'); return; }
-  doExport(ids,'csv',{
-    title:'导出已选案例清单 '+ids.length+' 条',
-    filePrefix:'指导性案例已选清单',
-    dynamic:true
-  });
+  exportCsvByIds(ids,'导出已选案例清单 '+ids.length+' 条','指导性案例已选清单');
 }
 function exportFilteredCsv(){
   var arr=filtered(), ids=arr.map(function(a){return a.id;});
   if(!ids.length){ toast('当前没有可导出的案例','请调整搜索或筛选条件','!'); return; }
-  doExport(ids,'csv',{
-    title:'导出当前筛选清单 '+ids.length+' 条',
-    filePrefix:'指导性案例筛选清单',
-    dynamic:true
-  });
+  exportCsvByIds(ids,'导出当前筛选清单 '+ids.length+' 条','指导性案例筛选清单');
 }
 function exportFavoritesCsv(){
   var ids=S.favs.map(function(x){return x.id;}).filter(function(id){return caseById(id);});
   if(!ids.length){ toast('还没有收藏案例','先在阅读页收藏后再导出清单','!'); return; }
-  doExport(ids,'csv',{
-    title:'导出收藏案例清单 '+ids.length+' 条',
-    filePrefix:'指导性案例收藏清单',
-    dynamic:true
-  });
+  exportCsvByIds(ids,'导出收藏案例清单 '+ids.length+' 条','指导性案例收藏清单');
 }
 
 /* ---------- 动态案例通道：启动直连官网数据源，合并本地缓存 ---------- */
