@@ -1751,7 +1751,13 @@ function buildWordHtml(list,title){
     '.meta,.src{font-family:"FangSong_GB2312","仿宋_GB2312","FangSong","仿宋",serif;font-size:12pt;line-height:1.5;color:#000;text-indent:0;margin:0 0 10pt;page-break-after:avoid;break-after:avoid}'+
     'p{margin:0 0 4pt;text-indent:2em;text-align:justify;orphans:2;widows:2}'+
     'p.label{page-break-after:avoid;break-after:avoid}'+
-    'p b{font-family:"SimHei","黑体",sans-serif;font-weight:normal}';
+    'p b{font-family:"SimHei","黑体",sans-serif;font-weight:normal}'+
+    '@media print{'+
+    'html,body{background:#fff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
+    'h1,h2,.meta,.src,p.label{break-inside:avoid-page;page-break-inside:avoid}'+
+    'h2{break-before:page;page-break-before:always}'+
+    'h2.first{break-before:auto;page-break-before:auto}'+
+    '}';
   var body='<h1>'+esc(title)+'</h1>'+
     '<p class="src">来源：最高人民法院 / 最高人民检察院官网 · 共 '+list.length+' 篇 · 导出时间 '+esc(nowStr())+'</p>';
   list.forEach(function(a,i){
@@ -2021,10 +2027,10 @@ function buildDocxBlob(list,title){
   ]);
 }
 function showPdfPrintBlocked(fileName,htmlUrl,meta){
-  openModal('<h3>PDF 打印窗口被拦截</h3>'+
-    '<p class="sub">浏览器阻止了新窗口。请允许本站弹出窗口，或点下面的按钮重新打开打印页面；在打印目标中选择“另存为 PDF”。</p>'+
+  openModal('<h3>请在打印窗口中另存 PDF</h3>'+
+    '<p class="sub">当前浏览器没有自动打开打印窗口。请点“打开排版预览”，在系统打印目标中选择“另存为 PDF”。需要页码时可勾选“页眉和页脚”；若手机浏览器没有“另存为 PDF”，请改用 DOCX 或 MD。</p>'+
     '<div class="m-actions"><button class="ghost" id="pdfBlockedCancel">取消</button>'+
-    '<button class="go" id="pdfBlockedOpen">打开打印页</button></div>');
+    '<button class="go" id="pdfBlockedOpen">打开排版预览</button></div>');
   $('pdfBlockedCancel').onclick=closeModal;
   $('pdfBlockedOpen').onclick=function(){
     closeModal();
@@ -2035,27 +2041,52 @@ function showPdfPrintBlocked(fileName,htmlUrl,meta){
 function printExportPdf(list,fileName,title,meta){
   var html=buildWordHtml(list,title);
   var url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
-  var win=null;
-  try{ win=window.open(url,'_blank'); }catch(e){ win=null; }
-  if(!win){
-    showPdfPrintBlocked(fileName,url,meta);
-    return;
-  }
   dlRecord(fileName,0,'网页PDF打印',meta&&meta.regen||null,'',{
     org:meta&&meta.org||'',fmt:'pdf',scope:meta&&meta.scope||'',
     count:meta&&meta.count||list.length,status:'print_pending'
   });
-  clog('PDF 打印页已打开（'+list.length+' 篇），请在打印窗口选择“另存为 PDF”');
-  setTimeout(function(){
+  clog('PDF 排版页已生成（'+list.length+' 篇），准备调用系统打印；如未弹出，请在打印目标中选择“另存为 PDF”');
+  var iframe=document.createElement('iframe');
+  iframe.setAttribute('aria-hidden','true');
+  iframe.style.cssText='position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:0;opacity:0;pointer-events:none';
+  document.body.appendChild(iframe);
+  var printed=false, removed=false;
+  function cleanup(){
+    if(removed) return;
+    removed=true;
+    setTimeout(function(){
+      try{ if(iframe.parentNode) iframe.parentNode.removeChild(iframe); }catch(e){}
+      URL.revokeObjectURL(url);
+    },1000);
+  }
+  function printFrame(){
+    if(printed||removed) return;
+    var win=null, doc=null;
+    try{
+      win=iframe.contentWindow;
+      doc=iframe.contentDocument;
+    }catch(e){
+      cleanup();
+      showPdfPrintBlocked(fileName,url,meta);
+      return;
+    }
+    if(!win||!doc||doc.readyState!=='complete'){
+      setTimeout(printFrame,200);
+      return;
+    }
+    printed=true;
     try{
       win.focus();
-      win.onload=function(){ setTimeout(function(){ try{win.print();}catch(e){} },250); };
-      if(win.document&&win.document.readyState==='complete'){
-        setTimeout(function(){ try{win.print();}catch(e){} },250);
-      }
-    }catch(e){}
-    setTimeout(function(){ URL.revokeObjectURL(url); },120000);
-  },300);
+      win.print();
+      setTimeout(cleanup,180000);
+    }catch(e){
+      cleanup();
+      showPdfPrintBlocked(fileName,url,meta);
+    }
+  }
+  iframe.onload=function(){ setTimeout(printFrame,350); };
+  setTimeout(printFrame,2500);
+  setTimeout(cleanup,240000);
 }
 function csvCell(v){
   return '"'+String(v==null?'':v).replace(/"/g,'""')+'"';
@@ -2444,7 +2475,7 @@ function doExport(ids,fmt,opts){
     ? (nativeDocxReady
       ? '<div class="env-tip ok">✓ 安卓 Word 导出：生成后直接保存到下载目录；若原生 Word 生成失败，会改用本地 DOCX/兼容文档兜底。</div>'
       : '<div class="env-tip warn">当前安卓壳未提供原生 Word 生成，将使用网页本地 DOCX 生成；若文件无法保存，请改用 MD 或分享保存。</div>')
-    : '<div class="env-tip ok">✓ 网页端将直接生成文件；PDF 会打开系统打印窗口，可选择“另存为 PDF”。</div>';
+    : '<div class="env-tip warn">PDF 采用系统打印导出：会按公文版式打开打印页，再选择“另存为 PDF”；页码可在打印设置的“页眉和页脚”中开启。手机不支持时请改用 DOCX。</div>';
   var largeWarn=(n>=100)?'<div class="env-tip warn">本次为长篇导出：PDF/Word 排版可能耗时较长；如遇卡顿，可先导出 Markdown，或按机关、筛选结果分批导出。</div>':'';
   var stamp=nowStr().replace(/[- :]/g,'');
   var defaultBase=(opts.filePrefix||'指导性案例库')+'_'+stamp+'_'+n+'篇';
