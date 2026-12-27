@@ -115,23 +115,27 @@ mark{background:#FFF0A8;color:inherit;border-radius:2px;padding:0 1px}
 .read-toolbar .sp{flex:1}
 
 /* 下载管理 */
-.dl-item{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin-bottom:10px;box-shadow:var(--shadow);display:flex;gap:12px;align-items:center}
+.dl-path{display:flex;align-items:flex-start;gap:9px;margin:12px 16px 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--red-50);color:var(--red-700);font-size:11.5px;line-height:1.65}
+.dl-path svg{width:16px;height:16px;flex:0 0 auto;margin-top:1px;color:var(--red-600)}
+.dl-path b{font-weight:700}
+.dl-item{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin-bottom:10px;box-shadow:var(--shadow);display:flex;gap:12px;align-items:flex-start}
 .dl-ic{width:40px;height:46px;border-radius:8px;background:var(--red-100);color:var(--red-600);display:grid;place-items:center;font-size:11px;font-weight:700;flex:0 0 auto}
 .dl-ic.md{background:#EDE7F6;color:#7B5EA7}
 .dl-info{flex:1;min-width:0}
 .dl-info .n{font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dl-info .p{font-size:11px;color:var(--ink-3);margin-top:4px;word-break:break-all}
-.dl-info .s{font-size:11px;color:var(--ok);margin-top:3px}
-.dl-open{border:1px solid var(--red-500);background:var(--card);color:var(--red-600);border-radius:9px;padding:7px 11px;font-size:12px;cursor:pointer;flex:0 0 auto;text-decoration:none}
+.dl-info .orig{display:block;font-size:10.5px;line-height:1.5;color:var(--ink-3);margin-top:3px;word-break:break-all}
+.dl-info .p{font-size:11px;line-height:1.55;color:var(--ink-3);margin-top:4px;word-break:break-all}
+.dl-info .s{font-size:11px;line-height:1.55;color:var(--ink-2);margin-top:5px}
+.dl-open{border:1px solid var(--red-500);background:var(--card);color:var(--red-600);border-radius:9px;padding:7px 11px;font-size:12px;cursor:pointer;flex:0 0 auto;text-decoration:none;white-space:nowrap}
 .dl-open.ghost{border-color:var(--line-2);color:var(--ink-2);background:var(--card)}
-.dl-actions{display:flex;gap:6px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end}
+.dl-actions{display:flex;gap:7px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-start;align-items:center}
 .dl-item.org-item{flex-wrap:wrap;align-items:flex-start}
 .dl-item.org-item .dl-info{flex:1 1 calc(100% - 52px);min-width:0}
-.dl-item.org-item .dl-actions{flex:0 0 100%;width:100%;justify-content:flex-start;padding-left:52px;margin-top:-2px}
+.dl-item.org-item .dl-actions{flex:0 0 100%;width:100%;justify-content:flex-start;padding-left:52px;margin-top:1px}
 .dl-note{font-size:11px;line-height:1.7;color:var(--ink-3);padding:8px 2px 2px}
 .dl-name-label{display:block;font-size:11px;color:var(--ink-3);letter-spacing:.04em;margin:10px 0 5px;font-weight:600}
 .dl-name-input{width:100%;box-sizing:border-box;border:1px solid var(--line-2);border-radius:10px;padding:11px 12px;font-size:14px;background:var(--card);color:var(--ink);margin:0}
-@media (max-width:380px){.dl-item.org-item .dl-actions{padding-left:0}.dl-open{padding:7px 9px}}
+@media (max-width:380px){.dl-item.org-item .dl-actions{padding-left:52px;gap:6px}.dl-open{padding:7px 9px}}
 
 /* 更新中心 / 通用区块 */
 .card-sec{margin:12px 16px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
@@ -401,6 +405,6 @@ details.more[open] summary::before{content:'▾ '}
 </div>
 
 <div class="toast" id="toast"><div class="ta" id="toastIc">✓</div><div class="tb"><div class="tt" id="toastTt"></div><div class="td" id="toastTd"></div></div><button class="tx" id="toastX">×</button></div>
-<script src="app.js?v=20261227l"></script>
+<script src="app.js?v=20261227m"></script>
 </body>
 </html>

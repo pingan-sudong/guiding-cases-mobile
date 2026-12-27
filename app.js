@@ -432,18 +432,23 @@ function renderDownloads(){
   function item(e){
     var isPdf=/\.pdf$/i.test(e.name), isMd=/\.md$/i.test(e.name);
     var got=dlHas(e.name);
-    return '<div class="dl-item"><div class="dl-ic'+(isMd?' md':'')+'">'+(isPdf?'PDF':isMd?'MD':'FILE')+'</div>'+
+    return '<div class="dl-item org-item"><div class="dl-ic'+(isMd?' md':'')+'">'+(isPdf?'PDF':isMd?'MD':'FILE')+'</div>'+
       '<div class="dl-info"><div class="n">'+esc(e.name)+'</div>'+
-      '<div class="p">'+(e.size?fmtSize(e.size)+' · ':'')+(got?'已下载过 · 可重新下载':'离线快照')+'</div>'+
-      '<div class="s">'+(got?'可点“打开/分享”；若手机不支持网页直开，请用文件管理或 WPS 打开':'下载后可在下载记录中打开或分享')+'</div></div>'+
+      '<div class="p">'+(e.size?fmtSize(e.size)+' · ':'')+(got?'已下载过，可重新下载':'离线快照')+'</div>'+
+      (got?'<div class="s">可打开或分享；网页无法直开时，可用 WPS 或文件管理查看。</div>':'')+'</div>'+
+      '<div class="dl-actions">'+
       (got?'<button class="dl-open ghost" data-static-open="'+esc(e.name)+'">打开</button>':'')+
-      '<button class="dl-open'+(got?' ghost':'')+'" data-dl="'+esc(e.name)+'" data-size="'+(e.size||0)+'">'+(got?'再下':'下载')+'</button></div>';
+      '<button class="dl-open'+(got?' ghost':'')+'" data-dl="'+esc(e.name)+'" data-size="'+(e.size||0)+'">'+(got?'再下':'下载')+'</button>'+
+      '</div></div>';
   }
-  var html=renderDynamicExport();
+  var pathHint='<div class="dl-path">'+
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>'+
+    '<div><b>文件保存在哪里？</b><br>手机「下载 / Download」目录；也可点记录中的“分享”，交给 WPS、PDF 阅读器或文件管理打开。</div>'+
+    '</div>';
+  var html=pathHint+renderDynamicExport();
   html+='<div class="card-sec"><div class="sec-h">离线静态快照 · 首次打包文件</div>'+
     '<div class="dl-note">该文件只包含打包时的案例，不会随官网新增自动变长。新增案例请使用上方“动态全量导出”，或先在“更新”页同步后再导出。</div>'+
-    main.map(item).join('')+
-    '<div class="dl-note">文件保存位置：手机浏览器下载目录（文件管理 → Download）；部分手机需在下载记录或“分享”面板中选择 WPS / PDF 阅读器。</div></div>';
+    main.map(item).join('')+'</div>';
   if(rest.length){
     html+='<div class="card-sec"><div class="sec-h">自动摘录导出</div>'+
       rest.map(item).join('')+'</div>';
@@ -454,20 +459,20 @@ function renderDownloads(){
   if(hist.length){
     html+=hist.map(function(x,i){
       var isPdf=/\.pdf$/i.test(x.name), isMd=/\.md$/i.test(x.name);
-      var disp=x.alias?esc(x.alias)+'<span class="s">（原名 '+esc(x.name)+'）</span>':esc(x.name);
       var live=!!liveUrls[x.name];
-      return '<div class="dl-item"><div class="dl-ic'+(isMd?' md':'')+'">'+(isPdf?'PDF':isMd?'MD':'FILE')+'</div>'+
-        '<div class="dl-info"><div class="n">'+disp+'</div>'+
-        '<div class="p">'+(x.size?fmtSize(x.size)+' · ':'')+'下载于 '+esc(x.ts||'')+(x.src?' · '+esc(x.src):'')+'</div>'+
-        '<div class="s">'+esc(x.where||'手机「下载」文件夹')+'</div></div>'+
+      return '<div class="dl-item org-item"><div class="dl-ic'+(isMd?' md':'')+'">'+(isPdf?'PDF':isMd?'MD':'FILE')+'</div>'+
+        '<div class="dl-info"><div class="n">'+esc(x.alias||x.name)+'</div>'+
+        (x.alias?'<span class="orig">原名：'+esc(x.name)+'</span>':'')+
+        '<div class="p">'+(x.size?fmtSize(x.size)+' · ':'')+'下载于 '+esc(x.ts||'')+(x.src?' · '+esc(x.src):'')+'</div></div>'+
+        '<div class="dl-actions">'+
         '<button class="dl-open ghost" data-rn="'+esc(x.name)+'">'+(live?'改名另存':'改名')+'</button>'+
         (x.regen?'<button class="dl-open" data-regen="'+i+'">重生成</button>':'')+
         (!x.regen?'<button class="dl-open" data-open-hist="'+esc(x.name)+'">打开</button>':'')+
         (live?'<button class="dl-open ghost" data-live="'+esc(x.name)+'">分享</button>':'')+
-        '</div>';
+        '</div></div>';
     }).join('');
   }else{
-    html+='<div class="dl-note">还没有下载记录。动态导出或下载后会在这里登记文件名、大小、保存位置和重新生成入口。</div>';
+    html+='<div class="dl-note">还没有下载记录。导出或下载后，会在这里显示文件名、大小、时间和操作按钮。</div>';
   }
   html+='</div>';
   $('dlList').innerHTML=html;
