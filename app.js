@@ -301,7 +301,7 @@ var S = {
   causes:META.causes||{}, log:META.log||[],
   tab:'all', org:'all', cause:'all', sort:'latest', page:1, pageSize:10,
   selected:new Set(), cur:null, rfs:LS.get('gc_rfs',16), theme:LS.get('gc_theme','light'), busy:false,
-  fmt:'docx', exportIds:[], notified:false,
+  fmt:GCFile.isNative?'docx':'pdf', exportIds:[], notified:false,
   favs:LS.get(FAV_KEY,[])||[], notes:LS.get(NOTE_KEY,[])||[], progress:LS.get(PROGRESS_KEY,{})||{},
   exportSource:LS.get(EXPORT_SOURCE_KEY,'dynamic')==='static'?'static':'dynamic'
 };
@@ -1116,15 +1116,15 @@ function showNativeFileActions(name,res,meta){
 }
 function showBlobActions(name,blob,opts){
   opts=opts||{};
-  var ext=fileExt(name), isPdf=ext==='pdf', isMd=ext==='md', isText=isMd||ext==='csv';
+  var ext=fileExt(name), isPdf=ext==='pdf', isMd=ext==='md', isDocx=ext==='docx'||ext==='doc', isText=isMd||ext==='csv';
   var shareOk=canShareFiles(blob);
   var primary=opts.preview?'打开 PDF / 文档':(shareOk?'打开 / 分享':'打开文件');
   var nativeResult=opts.nativeResult||null;
   var saving=!!(opts.autoSave&&!nativeResult);
   openModal(
-    '<div class="m-ic">'+(isPdf?'PDF':isMd?'MD':ext==='csv'?'CSV':'FILE')+'</div>'+
+    '<div class="m-ic">'+(isPdf?'PDF':isMd?'MD':isDocx?'W':'FILE')+'</div>'+
     '<h3>'+(saving?'正在保存文件':'文件已生成')+'</h3>'+
-    '<p class="sub">生成完成。文件会自动保存到手机“下载/指导性案例库”，保存后可直接打开、分享或改名另存。</p>'+
+    '<p class="sub">生成完成。浏览器通常会自动下载；若未下载，可点“保存/改名保存”，也可分享或用 Word、WPS 打开。</p>'+
     '<input id="faName" class="dl-name-input" value="'+esc(name)+'" aria-label="文件名">'+
     '<div id="faStatus" class="dl-note">'+(saving?'正在写入下载目录，请稍候…':(nativeResult&&nativeResult.uri?'已保存，可直接打开；如打不开可点分享选择 WPS/PDF 阅读器。':'当前浏览器未返回本地文件地址，可先保存或分享。'))+'</div>'+
     '<div class="m-actions" style="margin-top:12px">'+
@@ -1458,7 +1458,7 @@ function renderDynamicExport(){
     {key:'最高检',short:'最高人民检察院',desc:'按当前同步数据实时生成'}
   ];
   return '<div class="card-sec"><div class="sec-h">动态全量导出 · 新增案例同步后自动包含</div>'+
-    '<div style="padding:0 16px 8px" class="dl-note">不使用固定篇数文件。每次导出均读取本机已同步的最新案例；若官网有新批次，请先在“更新”页同步。安卓版 PDF 由系统排版组件生成，不加载网页字体库；旧网页环境仍可能需要首次加载排版组件。</div>'+
+    '<div style="padding:0 16px 8px" class="dl-note">不使用固定篇数文件。每次导出均读取本机已同步的最新案例；若官网有新批次，请先在“更新”页同步。网页 PDF 使用系统打印并另存，不加载外部字体库；Word 生成为本地标准 DOCX。</div>'+
     orgs.map(function(o){
       var n=orgExportIds(o.key).length;
       var icon=o.key==='最高检'?'检':o.key==='最高法'?'法':'全';
@@ -1467,6 +1467,7 @@ function renderDynamicExport(){
         '<div class="dl-info"><div class="n">'+esc(o.short)+' · '+n+' 篇</div>'+
         '<div class="p">'+esc(o.desc)+'</div></div>'+
         '<div class="dl-actions">'+
+          '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="pdf">PDF</button>'+
           '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="docx">WORD</button>'+
           '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="md">MD</button>'+
         '</div></div>';
@@ -1707,8 +1708,9 @@ function buildMD(list,title){
   return s;
 }
 function buildWordHtml(list,title){
-  var css='body{font-family:"SimSun","宋体",serif;font-size:12pt;line-height:1.65;color:#111}'+
-    'h1{font-family:"SimHei","黑体",sans-serif;font-size:20pt;text-align:center;margin:0 0 18pt}'+
+  var css='@page{size:A4;margin:18mm 16mm}'+
+    'body{font-family:"SimSun","宋体","Noto Serif CJK SC",serif;font-size:12pt;line-height:1.65;color:#111}'+
+    'h1{font-family:"SimHei","黑体","Noto Sans CJK SC",sans-serif;font-size:20pt;text-align:center;margin:0 0 18pt}'+
     'h2{font-family:"SimHei","黑体",sans-serif;font-size:15pt;line-height:1.5;margin:18pt 0 8pt;page-break-before:always}'+
     'h2.first{page-break-before:avoid} .meta{color:#555;font-size:9pt;margin:0 0 10pt}'+
     'p{margin:0 0 8pt;text-indent:2em;text-align:justify} .src{text-indent:0;color:#555;font-size:9pt}';
@@ -1733,6 +1735,205 @@ function buildWordHtml(list,title){
     '<head><meta charset="utf-8"><title>'+esc(title)+'</title>'+
     '<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->'+
     '<style>'+css+'</style></head><body>'+body+'</body></html>';
+}
+function docxXmlEscape(value){
+  return String(value==null?'':value)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+}
+function docxRunXml(text,bold){
+  var parts=String(text==null?'':text).split('\n');
+  var inner='';
+  parts.forEach(function(part,index){
+    if(index>0) inner+='<w:br/>';
+    inner+='<w:t xml:space="preserve">'+docxXmlEscape(part)+'</w:t>';
+  });
+  return '<w:r>'+(bold?'<w:rPr><w:b/></w:rPr>':'')+inner+'</w:r>';
+}
+function docxParagraphXml(text,style,bodyParagraph){
+  var pPr='<w:pPr>';
+  if(style) pPr+='<w:pStyle w:val="'+style+'"/>';
+  if(bodyParagraph){
+    pPr+='<w:ind w:firstLineChars="200" w:firstLine="480"/><w:jc w:val="both"/>';
+  }else if(style==='Title'){
+    pPr+='<w:jc w:val="center"/>';
+  }
+  pPr+='</w:pPr>';
+  var boldPrefix='';
+  if(bodyParagraph){
+    var m=String(text||'').match(/^(【[^】]+】)([\s\S]*)$/);
+    if(m){
+      boldPrefix=docxRunXml(m[1],true);
+      text=m[2];
+    }
+  }
+  return '<w:p>'+pPr+boldPrefix+docxRunXml(text,false)+'</w:p>';
+}
+function buildDocxDocumentXml(list,title){
+  var xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>';
+  xml+=docxParagraphXml(title||'指导性案例导出','Title',false);
+  xml+=docxParagraphXml('来源：最高人民法院 / 最高人民检察院官网 · 共 '+list.length+' 篇 · 导出时间 '+nowStr(),'Meta',false);
+  list.forEach(function(a,i){
+    xml+=docxParagraphXml((i+1)+'. '+(a.label||'')+'　'+(a.title||''),'Heading1',false);
+    var meta=[a.date,a.source].filter(Boolean).join('　');
+    if(meta) xml+=docxParagraphXml(meta,'Meta',false);
+    (a.paragraphs||[]).forEach(function(p){
+      p=String(p||'').trim();
+      if(p) xml+=docxParagraphXml(p,null,true);
+    });
+  });
+  xml+='<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'+
+    '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="851" w:footer="992" w:gutter="0"/>'+
+    '</w:sectPr></w:body></w:document>';
+  return xml;
+}
+function buildDocxStylesXml(){
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+
+    '<w:docDefaults><w:rPrDefault><w:rPr>'+
+    '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="宋体"/>'+
+    '<w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults>'+
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'+
+    '<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/>'+
+    '<w:pPr><w:jc w:val="center"/><w:spacing w:after="360"/></w:pPr>'+
+    '<w:rPr><w:rFonts w:eastAsia="黑体"/><w:b/><w:sz w:val="40"/></w:rPr></w:style>'+
+    '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/>'+
+    '<w:pPr><w:keepNext/><w:spacing w:before="300" w:after="160"/></w:pPr>'+
+    '<w:rPr><w:rFonts w:eastAsia="黑体"/><w:b/><w:sz w:val="30"/></w:rPr></w:style>'+
+    '<w:style w:type="paragraph" w:styleId="Meta"><w:name w:val="Meta"/>'+
+    '<w:pPr><w:spacing w:after="160"/></w:pPr>'+
+    '<w:rPr><w:color w:val="666666"/><w:sz w:val="18"/></w:rPr></w:style>'+
+    '</w:styles>';
+}
+function docxUtf8Bytes(text){
+  var value=String(text==null?'':text);
+  if(typeof TextEncoder!=='undefined') return new TextEncoder().encode(value);
+  var utf8=unescape(encodeURIComponent(value));
+  var bytes=new Uint8Array(utf8.length);
+  for(var i=0;i<utf8.length;i++) bytes[i]=utf8.charCodeAt(i)&0xff;
+  return bytes;
+}
+var docxCrcTable=(function(){
+  var table=new Uint32Array(256);
+  for(var n=0;n<256;n++){
+    var c=n;
+    for(var k=0;k<8;k++) c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);
+    table[n]=c>>>0;
+  }
+  return table;
+})();
+function docxCrc32(bytes){
+  var crc=0xFFFFFFFF;
+  for(var i=0;i<bytes.length;i++) crc=docxCrcTable[(crc^bytes[i])&0xFF]^(crc>>>8);
+  return (crc^0xFFFFFFFF)>>>0;
+}
+function buildZipBlob(entries){
+  var localParts=[], centralParts=[], offset=0;
+  var now=new Date();
+  var dosTime=((now.getHours()<<11)|(now.getMinutes()<<5)|Math.floor(now.getSeconds()/2))&0xFFFF;
+  var dosDate=(((now.getFullYear()-1980)<<9)|((now.getMonth()+1)<<5)|now.getDate())&0xFFFF;
+  entries.forEach(function(entry){
+    var nameBytes=docxUtf8Bytes(entry.name);
+    var data=docxUtf8Bytes(entry.content);
+    var crc=docxCrc32(data);
+    var local=new ArrayBuffer(30), lv=new DataView(local);
+    lv.setUint32(0,0x04034b50,true);
+    lv.setUint16(4,20,true);
+    lv.setUint16(6,0x0800,true);
+    lv.setUint16(8,0,true);
+    lv.setUint16(10,dosTime,true);
+    lv.setUint16(12,dosDate,true);
+    lv.setUint32(14,crc,true);
+    lv.setUint32(18,data.length,true);
+    lv.setUint32(22,data.length,true);
+    lv.setUint16(26,nameBytes.length,true);
+    lv.setUint16(28,0,true);
+    localParts.push(local,nameBytes,data);
+    var central=new ArrayBuffer(46), cv=new DataView(central);
+    cv.setUint32(0,0x02014b50,true);
+    cv.setUint16(4,20,true);
+    cv.setUint16(6,20,true);
+    cv.setUint16(8,0x0800,true);
+    cv.setUint16(10,0,true);
+    cv.setUint16(12,dosTime,true);
+    cv.setUint16(14,dosDate,true);
+    cv.setUint32(16,crc,true);
+    cv.setUint32(20,data.length,true);
+    cv.setUint32(24,data.length,true);
+    cv.setUint16(28,nameBytes.length,true);
+    cv.setUint32(42,offset,true);
+    centralParts.push(central,nameBytes);
+    offset+=local.byteLength+nameBytes.length+data.length;
+  });
+  var centralSize=centralParts.reduce(function(sum,p){return sum+p.byteLength;},0);
+  var eocd=new ArrayBuffer(22), ev=new DataView(eocd);
+  ev.setUint32(0,0x06054b50,true);
+  ev.setUint16(8,entries.length,true);
+  ev.setUint16(10,entries.length,true);
+  ev.setUint32(12,centralSize,true);
+  ev.setUint32(16,offset,true);
+  return new Blob(localParts.concat(centralParts,[eocd]),{
+    type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  });
+}
+function buildDocxBlob(list,title){
+  return buildZipBlob([
+    {name:'[Content_Types].xml',content:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'+
+      '<Default Extension="xml" ContentType="application/xml"/>'+
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'+
+      '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'+
+      '</Types>'},
+    {name:'_rels/.rels',content:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'+
+      '</Relationships>'},
+    {name:'word/_rels/document.xml.rels',content:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'+
+      '</Relationships>'},
+    {name:'word/styles.xml',content:buildDocxStylesXml()},
+    {name:'word/document.xml',content:buildDocxDocumentXml(list,title)}
+  ]);
+}
+function showPdfPrintBlocked(fileName,htmlUrl,meta){
+  openModal('<h3>PDF 打印窗口被拦截</h3>'+
+    '<p class="sub">浏览器阻止了新窗口。请允许本站弹出窗口，或点下面的按钮重新打开打印页面；在打印目标中选择“另存为 PDF”。</p>'+
+    '<div class="m-actions"><button class="ghost" id="pdfBlockedCancel">取消</button>'+
+    '<button class="go" id="pdfBlockedOpen">打开打印页</button></div>');
+  $('pdfBlockedCancel').onclick=closeModal;
+  $('pdfBlockedOpen').onclick=function(){
+    closeModal();
+    var win=window.open(htmlUrl,'_blank');
+    if(win) setTimeout(function(){ try{win.focus();win.print();}catch(e){} },500);
+  };
+}
+function printExportPdf(list,fileName,title,meta){
+  var html=buildWordHtml(list,title);
+  var url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+  var win=null;
+  try{ win=window.open(url,'_blank'); }catch(e){ win=null; }
+  if(!win){
+    showPdfPrintBlocked(fileName,url,meta);
+    return;
+  }
+  dlRecord(fileName,0,'网页PDF打印',meta&&meta.regen||null,'',{
+    org:meta&&meta.org||'',fmt:'pdf',scope:meta&&meta.scope||'',
+    count:meta&&meta.count||list.length,status:'print_pending'
+  });
+  clog('PDF 打印页已打开（'+list.length+' 篇），请在打印窗口选择“另存为 PDF”');
+  setTimeout(function(){
+    try{
+      win.focus();
+      win.onload=function(){ setTimeout(function(){ try{win.print();}catch(e){} },250); };
+      if(win.document&&win.document.readyState==='complete'){
+        setTimeout(function(){ try{win.print();}catch(e){} },250);
+      }
+    }catch(e){}
+    setTimeout(function(){ URL.revokeObjectURL(url); },120000);
+  },300);
 }
 function csvCell(v){
   return '"'+String(v==null?'':v).replace(/"/g,'""')+'"';
@@ -1916,8 +2117,11 @@ function exportOrg(org,fmt){
   var ids=orgExportIds(org);
   if(!ids.length){ toast('当前没有可导出的案例','请先检查官网数据同步','!'); return; }
   var display=org==='all'?'全部案例':orgDisplayName(org)+'指导性案例';
-  var prefix=fmt==='csv'?'指导性案例清单':(org==='最高法'?'最高人民法院指导性案例':org==='最高检'?'最高人民检察院指导性案例':'全部指导性案例');
+  if(fmt==='csv') fmt='md';
+  var prefix=(org==='最高法'?'最高人民法院指导性案例':org==='最高检'?'最高人民检察院指导性案例':'全部指导性案例');
   if(fmt==='docx') prefix=prefix+'_Word版';
+  if(fmt==='pdf') prefix=prefix+'_PDF版';
+  if(fmt==='md') prefix=prefix+'_Markdown版';
   var title='导出'+display+' '+ids.length+' 篇';
   var regen={kind:'org',org:org,fmt:fmt,title:title};
   doExport(ids,fmt,{
@@ -2090,53 +2294,29 @@ async function exportTextNativeOrBlob(content,name,meta,mime,blobType){
 }
 function doExport(ids,fmt,opts){
   opts=opts||{};
-  fmt=fmt||S.fmt||'docx';
-  // 安卓端暂时只保留 Word 与 Markdown；PDF/CSV 入口已下线，旧调用统一转为 Word。
-  if(fmt==='pdf'||fmt==='csv') fmt='docx';
+  // CSV 已从新导出入口移除；历史 CSV 调用统一改走 Markdown。
+  if(fmt==='csv') fmt='md';
+  fmt=fmt||S.fmt||(GCFile.isNative?'docx':'pdf');
   S.exportIds=ids||Array.from(S.selected); S.fmt=fmt; S.exportOpts=opts;
   if(!S.exportIds.length){ toast('请先勾选案例','或在阅读页点「导出本条」','!'); return; }
-  var list=S.exportIds.map(function(id){ return S.articles.filter(function(x){return x.id===id;})[0]; }).filter(Boolean);
-  if(!list.length){ toast('没有可导出的案例','','!'); return; }
-  var n=list.length, all=n===S.articles.length;
-  var nativePdfReady=GCFile.hasMethod('generatePdf')||GCFile.hasMethod('generatePdfFromCache');
-  if((fmt||'pdf')==='pdf' && n>=200 && !nativePdfReady && !opts.allowLargePdf){
-    var offlinePdf=(S.exports||[]).filter(function(e){return e&&e.main&&/\.pdf$/i.test(e.file||e.name||e.url||'');})[0];
-    openModal('<h3>长篇 PDF 可能导致应用闪退</h3>'+
-      '<p class="sub">当前选择了 '+n+' 篇案例。网页生成整本 PDF 时会同时占用正文、字体和排版内存，安卓 WebView 可能因内存不足被系统回收。建议优先使用已打包的离线 PDF，或改用 Markdown/CSV。</p>'+
-      (offlinePdf?'<div class="env-tip ok">已找到当前离线全量 PDF：'+esc(offlinePdf.file||offlinePdf.name)+'；原生下载不会把完整文件读入网页内存。</div>':'')+
-      '<div class="m-actions" style="flex-wrap:wrap">'+
-      (offlinePdf?'<button class="go" id="largeOfflinePdf">下载离线 PDF</button>':'')+
-      '<button class="ghost" id="largeExportMd">导出 Markdown</button>'+
-      '<button class="go" id="largeBatchPdf">分批生成 PDF</button>'+
-      '<button class="ghost" id="largeCancel">取消</button></div>');
-    $('largeCancel').onclick=closeModal;
-    if(offlinePdf){
-      $('largeOfflinePdf').onclick=function(){
-        closeModal();
-        downloadStatic(offlinePdf.file||offlinePdf.name,offlinePdf.size||0,{
-          alias:offlinePdf.alias||offlinePdf.name||offlinePdf.file,
-          src:offlinePdf.src||'离线全量PDF',fmt:'pdf',org:offlinePdf.org||''
-        });
-      };
-    }
-    $('largeExportMd').onclick=function(){
-      closeModal();
-      doExport(ids,'md',Object.assign({},opts,{allowLargePdf:true}));
-    };
-    $('largeBatchPdf').onclick=function(){
-      closeModal();
-      exportPdfBatches(ids,opts);
-    };
+  var byId={};
+  S.articles.forEach(function(a){ byId[a.id]=a; });
+  var missing=S.exportIds.filter(function(id){ return !byId[id]; });
+  if(missing.length){
+    clog('导出中止：缺少 '+missing.length+' 个案例 ID：'+missing.slice(0,10).join('、'));
+    toast('有 '+missing.length+' 篇不在当前数据中','请先同步数据、重新勾选后再导出；不会静默少导。','!');
     return;
   }
+  var list=S.exportIds.map(function(id){ return byId[id]; });
+  var n=list.length, all=n===S.articles.length;
   var title=opts.title||(all?'导出全部 '+n+' 篇案例':'导出已选 '+n+' 篇案例');
   var nativeDocxReady=GCFile.hasMethod('generateDocx')||GCFile.hasMethod('generateDocxFromCache');
-  var env=nativeDocxReady
-    ? '<div class="env-tip ok">✓ 安卓 Word 导出：生成后直接保存到下载目录；若系统 Word 生成失败，会自动尝试兼容的 .doc 文档。</div>'
-    : (canRealDownload()
-      ? '<div class="env-tip ok">✓ 当前环境支持生成文件，并可直接分享/打开</div>'
-      : '<div class="env-tip warn">当前为微信/内置浏览器；若系统拦截下载，请用系统浏览器打开，或在生成后点“打开/分享”</div>');
-  var largeWarn=(!nativeDocxReady&&n>=100)?'<div class="env-tip warn">本次为长篇导出：Word 生成可能持续数十秒；若手机内存不足，可先导出 MD，或按机关/筛选结果分批导出。</div>':'';
+  var env=GCFile.isNative
+    ? (nativeDocxReady
+      ? '<div class="env-tip ok">✓ 安卓 Word 导出：生成后直接保存到下载目录；若原生 Word 生成失败，会改用本地 DOCX/兼容文档兜底。</div>'
+      : '<div class="env-tip warn">当前安卓壳未提供原生 Word 生成，将使用网页本地 DOCX 生成；若文件无法保存，请改用 MD 或分享保存。</div>')
+    : '<div class="env-tip ok">✓ 网页端将直接生成文件；PDF 会打开系统打印窗口，可选择“另存为 PDF”。</div>';
+  var largeWarn=(n>=100)?'<div class="env-tip warn">本次为长篇导出：PDF/Word 排版可能耗时较长；如遇卡顿，可先导出 Markdown，或按机关、筛选结果分批导出。</div>':'';
   var stamp=nowStr().replace(/[- :]/g,'');
   var defaultBase=(opts.filePrefix||'指导性案例库')+'_'+stamp+'_'+n+'篇';
   var nameBase=sanitizeFileName(opts.nameBase||defaultBase,defaultBase);
@@ -2144,9 +2324,10 @@ function doExport(ids,fmt,opts){
   var picks=list.slice(0,12).map(function(a,i){
     return '<div class="pick-row"><span class="pr-n">'+(i+1)+'</span><span>'+esc(a.label+' '+a.title)+'</span></div>';
   }).join('');
-  openModal('<h3>'+esc(title)+'</h3><p class="sub">'+(opts.dynamic?'按当前已同步数据实时生成；新增案例同步后会进入下一次导出。':'按公文版式自适应排版，前端直接生成 PDF / MD')+'</p>'+
+  openModal('<h3>'+esc(title)+'</h3><p class="sub">'+(opts.dynamic?'按当前已同步数据实时生成；新增案例同步后会进入下一次导出。':'按公文版式自适应排版，可导出 PDF、Word 或 Markdown。')+'</p>'+
     env+largeWarn+
-    '<div class="fmt-opts two"><div class="fmt-opt docx'+(S.fmt==='docx'?' sel':'')+'" data-fmt="docx"><div class="fi">DOCX</div><div class="ft">Word文档</div></div>'+
+    '<div class="fmt-opts three"><div class="fmt-opt pdf'+(S.fmt==='pdf'?' sel':'')+'" data-fmt="pdf"><div class="fi">PDF</div><div class="ft">打印另存</div></div>'+
+    '<div class="fmt-opt docx'+(S.fmt==='docx'?' sel':'')+'" data-fmt="docx"><div class="fi">DOCX</div><div class="ft">Word文档</div></div>'+
     '<div class="fmt-opt md'+(S.fmt==='md'?' sel':'')+'" data-fmt="md"><div class="fi">MD</div><div class="ft">Markdown</div></div></div>'+
     '<label class="dl-name-label" for="exName">保存文件名</label>'+
     '<input id="exName" class="dl-name-input" value="'+esc(initialName)+'" placeholder="例如：最高法_285篇_全文">'+
@@ -2182,101 +2363,96 @@ function doExport(ids,fmt,opts){
       var b=$('exGo');
       if(b){ b.disabled=false; b.textContent='开始生成 '+String(S.fmt||'').toUpperCase(); }
     };
-    if(S.fmt==='md'){
+    if(S.fmt==='pdf'){
+      try{
+        var pdfMeta={count:n,org:opts.org,fmt:'pdf',dynamic:opts.dynamic,regen:regen};
+        printExportPdf(list,t,title.replace(/^导出/,''),pdfMeta);
+        closeModal();
+        toast('PDF 打印窗口已打开','请在打印目标中选择“另存为 PDF”','✓');
+      }catch(e){
+        restoreExButton();
+        clog('PDF 打印导出失败：'+((e&&e.message)||String(e)));
+        toast('PDF 打开失败','可改用 Word 或 Markdown 导出','!');
+      }
+    }else if(S.fmt==='md'){
       try{
         var md=buildMD(list,title.replace(/^导出/,''));
         var mdMeta={count:n,org:opts.org,fmt:'md',dynamic:opts.dynamic,regen:regen};
         exportTextNativeOrBlob(md,t,mdMeta,'text/markdown;charset=utf-8','text/markdown;charset=utf-8');
         toast('MD 正在保存',n+' 篇；完成后可直接打开或分享','✓');
       }catch(e){ restoreExButton(); toast('MD 生成失败',e.message||String(e),'!'); }
-    }else if(S.fmt==='csv'){
+    }else if(S.fmt==='docx'&&!nativeDocxReady){
       try{
-        var csv=buildCSV(list);
-        var csvMeta={count:n,org:opts.org,fmt:'csv',dynamic:opts.dynamic,regen:regen};
-        exportTextNativeOrBlob(csv,t,csvMeta,'text/csv;charset=utf-8','text/csv;charset=utf-8');
-        toast('CSV 正在保存',n+' 条；完成后可直接打开或用 Excel/WPS 分享','✓');
-      }catch(e){ restoreExButton(); toast('CSV 生成失败',e.message||String(e),'!'); }
-    }else if(S.fmt==='docx'&&!GCFile.hasMethod('generateDocx')&&!GCFile.hasMethod('generateDocxFromCache')){
-      try{
-        var wordHtml=buildWordHtml(list,title.replace(/^导出/,''));
-        var wordMeta={count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen};
-        exportTextNativeOrBlob(wordHtml,t,wordMeta,
-          'application/msword;charset=utf-8','application/msword;charset=utf-8');
-        toast('Word 正在保存',n+' 篇；若系统未识别为 docx，请用 WPS/Word 打开','✓');
-      }catch(e){ restoreExButton(); toast('Word 生成失败',e.message||String(e),'!'); }
-    }else if(S.fmt==='docx'||nativePdfReady){
-      var nativeFmt=S.fmt==='docx'?'docx':'pdf';
+        var docxBlob=buildDocxBlob(list,title.replace(/^导出/,''));
+        var docxMeta={count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen};
+        finishGeneratedExport(docxBlob,t,docxBlob.size,docxMeta);
+        toast('Word 正在保存',n+' 篇；生成的是标准 DOCX 文件','✓');
+      }catch(e){
+        restoreExButton();
+        clog('本地 DOCX 生成失败，尝试 Word 兼容 HTML：'+((e&&e.message)||String(e)));
+        try{
+          var wordHtml=buildWordHtml(list,title.replace(/^导出/,''));
+          var compatName=stripExt(t)+'.doc';
+          var wordMeta={count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen,compat:true};
+          exportTextNativeOrBlob(wordHtml,compatName,wordMeta,
+            'application/msword;charset=utf-8','application/msword;charset=utf-8');
+          toast('已生成 Word 兼容文档','若 WPS 提示格式，请选择“是/继续打开”','✓');
+        }catch(fallbackErr){
+          toast('Word 生成失败','可改用 Markdown 导出','!');
+        }
+      }
+    }else if(S.fmt==='docx'){
       var nativeToken={cancelled:false};
       activePdfExport=nativeToken;
-      $('exGo').textContent=nativeFmt==='docx'?'正在用系统排版生成 Word…':'正在用系统排版生成 PDF…';
-      generateNativeOffice(nativeFmt,title.replace(/^导出/,''),t,list,function(done,total){
+      $('exGo').textContent='正在用系统排版生成 Word…';
+      generateNativeOffice('docx',title.replace(/^导出/,''),t,list,function(done,total){
         $('exGo').textContent='正在写入案例 '+Math.round(done/total*100)+'%';
       },nativeToken).then(function(res){
         activePdfExport=null;
-        var meta={count:n,org:opts.org,fmt:nativeFmt,dynamic:opts.dynamic,regen:regen};
+        var meta={count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen};
         finishNativeExport(t,res,meta);
-        toast(nativeFmt==='docx'?'Word 已生成':'PDF 已生成',n+' 篇；已保存到下载目录','✓');
+        toast('Word 已生成',n+' 篇；已保存到下载目录','✓');
       }).catch(function(err){
         activePdfExport=null;
         $('exGo').disabled=false;
-        $('exGo').textContent=nativeFmt==='docx'?'重试生成 Word':'重试生成 PDF';
+        $('exGo').textContent='重试生成 Word';
         var message=(err&&err.message)||String(err);
-        clog((nativeFmt==='docx'?'Word':'PDF')+'原生生成失败：'+message);
+        clog('Word 原生生成失败：'+message);
         if(err&&/CANCELLED|取消/i.test(message)){
           closeModal();
-          toast(nativeFmt==='docx'?'已取消 Word 生成':'已取消 PDF 生成','','!');
+          toast('已取消 Word 生成','','!');
           return;
         }
-        if(nativeFmt==='docx'){
+        try{
+          clog('改用网页本地 DOCX 生成兜底');
+          var fallbackBlob=buildDocxBlob(list,title.replace(/^导出/,''));
+          var fallbackMeta={count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen,compat:true};
+          finishGeneratedExport(fallbackBlob,t,fallbackBlob.size,fallbackMeta);
+          toast('已生成 Word 文件','若系统未自动下载，可在文件面板保存或分享','✓');
+        }catch(docxErr){
+          clog('本地 DOCX 兜底失败，改用 Word 兼容 HTML：'+((docxErr&&docxErr.message)||String(docxErr)));
           try{
-            clog('改用 Word 兼容文档（.doc）兜底导出');
             var wordHtml=buildWordHtml(list,title.replace(/^导出/,''));
             var compatName=stripExt(t)+'.doc';
             var compatMeta={count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen,compat:true};
             exportTextNativeOrBlob(wordHtml,compatName,compatMeta,
               'application/msword;charset=utf-8','application/msword;charset=utf-8');
-            toast('Word 兼容文档已生成','如 WPS 提示格式，选择“是/继续打开”即可','✓');
-            return;
-          }catch(fallbackErr){
-            clog('Word 兼容兜底也失败：'+((fallbackErr&&fallbackErr.message)||String(fallbackErr)));
+            toast('已生成 Word 兼容文档','如 WPS 提示格式，选择“是/继续打开”即可','✓');
+          }catch(htmlErr){
+            toast('Word 生成失败','可改用 Markdown 导出','!');
           }
         }
-        toast(nativeFmt==='docx'?'Word 生成失败':'原生 PDF 生成失败',message,'!');
       });
     }else{
-      var pdfToken={cancelled:false};
-      activePdfExport=pdfToken;
-      $('exGo').disabled=true; $('exGo').textContent='正在排版，可点取消中断…';
-      exportPDF(list,t,function(doc){
-        activePdfExport=null;
-        try{
-          var pdfBlob=doc.output('blob');
-          if(pdfBlob&&pdfBlob.size){
-            finishGeneratedExport(pdfBlob,t,pdfBlob.size,{
-              count:n,org:opts.org,fmt:'pdf',dynamic:opts.dynamic,regen:regen
-            });
-          }else{
-            doc.save(t);
-            dlRecord(t,0,'本机动态导出',regen,null,{org:opts.org||'',fmt:'pdf'});
-            closeModal();
-          }
-          clog('按需加载 PDF 组件并导出：'+t+'（'+n+' 篇 · A4 公文版式）');
-          toast('PDF 已生成',n+' 篇；如未自动打开，请点“打开/分享”','✓');
-        }catch(e){
-          try{ doc.save(t); }catch(_){}
-          $('exGo').disabled=false; $('exGo').textContent='重试生成 PDF';
-          toast('PDF 预览失败','文件可能已下载，或改用 MD 导出','!');
-        }
-      },function(err){
-        activePdfExport=null;
-        $('exGo').disabled=false; $('exGo').textContent='重试生成 PDF';
-        if(err==='EXPORT_CANCELLED'||pdfToken.cancelled){
-          closeModal();
-          toast('已取消 PDF 生成','未保存本次不完整文件','!');
-        }else{
-          toast('PDF 生成失败',err,'!');
-        }
-      },pdfToken);
+      try{
+        var fallbackMd=buildMD(list,title.replace(/^导出/,''));
+        var fallbackMeta={count:n,org:opts.org,fmt:'md',dynamic:opts.dynamic,regen:regen};
+        exportTextNativeOrBlob(fallbackMd,t.replace(/\.[^.]+$/,'.md'),fallbackMeta,
+          'text/markdown;charset=utf-8','text/markdown;charset=utf-8');
+      }catch(e){
+        restoreExButton();
+        toast('导出失败','请改用 Markdown 或稍后重试','!');
+      }
     }
   };
 }
