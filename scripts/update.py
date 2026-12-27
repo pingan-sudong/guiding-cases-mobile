@@ -408,6 +408,40 @@ def check_app_sync(local_build):
     return synced
 
 
+def auto_push():
+    """数据有变化时自动提交并推送到 GitHub，使国内定时任务成为真正的自动闭环。
+    依赖 GITHUB_TOKEN 环境变量（由 github-connector 的 get_token.sh 注入）；
+    无令牌或推送失败只告警，不谎报成功。"""
+    token = os.environ.get('GITHUB_TOKEN', '').strip()
+    if not token:
+        print('  [自动推送] 未检测到 GITHUB_TOKEN，跳过推送')
+        return False
+    try:
+        r = subprocess.run(['git', '-C', ROOT, 'status', '--porcelain'],
+                           capture_output=True, text=True)
+        if not r.stdout.strip():
+            print('  [自动推送] 工作区无待提交变更，跳过')
+            return True
+        subprocess.run(['git', '-C', ROOT, 'add', '-A'], check=True,
+                       stdout=subprocess.DEVNULL)
+        msg = f'chore: 自动更新指导性案例数据 {time.strftime("%Y-%m-%d")}'
+        subprocess.run(['git', '-C', ROOT, 'commit', '-m', msg],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        url = f'https://oauth2:{token}@github.com/pingan-sudong/guiding-cases-mobile.git'
+        p = subprocess.run(['git', '-C', ROOT, 'push', url, 'master'],
+                           capture_output=True, text=True, timeout=180)
+        if p.returncode == 0:
+            print('  [自动推送] 已推送到 GitHub，jsDelivr/GitHub raw 回退源即将生效')
+            return True
+        last = p.stderr.strip().splitlines()[-1] if p.stderr.strip() else '未知错误'
+        print(f'  [自动推送失败] GitHub 拒绝推送：{last}')
+        print('  [自动推送失败] 请在 CodeBuddy 设置页「连接器」重新授权 GitHub（需仓库写权限）')
+        return False
+    except Exception as e:
+        print(f'  [自动推送失败] {e}')
+        return False
+
+
 def main():
     print('=' * 50)
     print('指导性案例库 · 数据更新')
@@ -468,6 +502,8 @@ def main():
         'updated': changed, 'total': new_total, 'prev_total': prev_total,
         'court': len(court), 'jcy': len(jcy), 'build': new_build
     }, ensure_ascii=False))
+    if changed:
+        auto_push()
     print('=' * 50)
 
 
