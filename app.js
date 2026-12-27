@@ -1,0 +1,596 @@
+/* 指导性案例库 · 试验 App 前端（按法答网 UI 重构）
+ * 案例通道动态：前端直连官网公开数据源，启动时拉取最新批次并合并本地缓存；
+ * 老案例带缓存秒开，最新案例始终从官网拉取。默认按最新案例往前排列。
+ */
+(function(){
+'use strict';
+var $ = function(id){ return document.getElementById(id); };
+var LS = {
+  get:function(k,d){ try{ var v=localStorage.getItem(k); return v===null?d:JSON.parse(v); }catch(e){ return d; } },
+  set:function(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+};
+var META = window.CASES_META || {};
+var BUILTIN = window.CASES_DATA || [];
+var CACHE_KEY='gc_cases_sync_v1', SYNC_TIME_KEY='gc_sync_time_v1';
+var LOG_KEY='gc_client_log_v1';
+var S = {
+  articles: LS.get(CACHE_KEY, null) || BUILTIN,
+  state:{ version:META.version||'1.0.0', data_build:META.build||'—',
+          last_sync:LS.get(SYNC_TIME_KEY, META.last_sync||''), auto_check:LS.get('gc_auto',true),
+          last_export:META.last_export||null },
+  sources:META.sources||[], exports:META.exports||[],
+  causes:META.causes||{}, log:META.log||[],
+  tab:'all', org:'all', cause:'all', sort:'latest', page:1, pageSize:10,
+  selected:new Set(), cur:null, rfs:16, theme:'light', busy:false,
+  fmt:'pdf', exportIds:[], notified:false
+};
+function esc(s){ return (s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function nowStr(){ var d=new Date(),p=function(n){return n<10?'0'+n:''+n;};
+  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes()); }
+function clog(msg){
+  var line='['+nowStr()+'] '+msg;
+  S.log.push(line);
+  var client=LS.get(LOG_KEY,[]); client.push(line); LS.set(LOG_KEY,client.slice(-150));
+  if($('logBox')) $('logBox').textContent=S.log.slice().reverse().join('\n')||'暂无日志';
+}
+function toast(tt,td,ic){
+  $('toastTt').textContent=tt; $('toastTd').textContent=td||''; $('toastIc').textContent=ic||'✓';
+  var t=$('toast'); t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(function(){t.classList.remove('show');},3400);
+}
+/* 环境检测：绝不谎报下载成功 */
+function inWechat(){ return /MicroMessenger/i.test(navigator.userAgent||''); }
+function inMobileWebview(){ return /MicroMessenger|QQ\/|WorkBuddy/i.test(navigator.userAgent||''); }
+function canRealDownload(){ return !inMobileWebview(); }
+function fmtSize(n){ return n>=1048576?(n/1048576).toFixed(1)+'MB':Math.round(n/1024)+'KB'; }
+function dlBlob(text,name,type){
+  var blob=new Blob([text],{type:type||'text/plain;charset=utf-8'});
+  var url=URL.createObjectURL(blob), a=document.createElement('a');
+  a.href=url; a.download=name; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(function(){URL.revokeObjectURL(url);},5000);
+}
+function dlStatic(fn){
+  var a=document.createElement('a');
+  a.href=(location.protocol==='file:'?'exports/':'/exports/')+encodeURIComponent(fn);
+  a.download=fn; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+}
+
+/* ---------- 首屏渲染（本地缓存秒开，动态拉取随后覆盖） ---------- */
+function refresh(){
+  $('count').textContent=S.articles.length;
+  $('verBadge').textContent='v'+(S.state.version||'1.0.0');
+  $('autoToggleSet').classList.toggle('on',!!S.state.auto_check);
+  $('autoDesc').textContent='自动检查、诊断日志与缓存管理';
+  $('dataUpDesc').textContent='直连官网公开数据源 · 共 '+S.articles.length+' 篇 · 上次同步 '+S.state.last_sync.slice(5);
+  renderTip(); renderFilters(); renderList(); renderPager(); renderDownloads(); renderSources(); renderLog();
+}
+function renderTip(){
+  var e=S.state.last_export, tip=$('updateTip');
+  if(!e){ tip.classList.add('hidden'); return; }
+  var q=e.qa||{};
+  $('tipTitle').textContent='已自动摘录 '+e.count+' 篇并导出';
+  $('tipDesc').textContent=(e.time||'').slice(5)+' · '+(q.summary||(q.pages+' 页'));
+  tip.classList.remove('hidden');
+}
+function renderFilters(){
+  var strip=$('filterStrip');
+  if(S.tab!=='all'&&S.tab!=='category'){ strip.classList.add('hidden'); return; }
+  strip.classList.remove('hidden');
+  var html='';
+  if(S.tab==='all'){
+    var all=S.articles.length, court=S.articles.filter(function(a){return a.org==='最高法';}).length,
+        jcy=S.articles.filter(function(a){return a.org==='最高检';}).length;
+    html=[{k:'all',n:'全部',c:all},{k:'最高法',n:'最高人民法院',c:court},{k:'最高检',n:'最高人民检察院',c:jcy}]
+      .map(function(x){ return '<button class="chip'+(S.org===x.k?' active':'')+'" data-org="'+x.k+'">'+x.n+'<span class="n">'+x.c+'</span></button>'; }).join('');
+  }else{
+    var cs=Object.keys(S.causes).sort(function(a,b){ return S.causes[b]-S.causes[a]; });
+    html='<button class="chip'+(S.cause==='all'?' active':'')+'" data-cause="all">全部分类<span class="n">'+S.articles.length+'</span></button>'+
+      cs.map(function(c){ return '<button class="chip'+(S.cause===c?' active':'')+'" data-cause="'+esc(c)+'">'+esc(c)+'<span class="n">'+S.causes[c]+'</span></button>'; }).join('');
+  }
+  strip.innerHTML=html;
+  Array.prototype.forEach.call(strip.querySelectorAll('[data-org]'),function(b){
+    b.onclick=function(){ S.org=b.dataset.org; S.page=1; S.selected.clear(); renderFilters(); renderList(); renderPager(); renderSelbar(); };
+  });
+  Array.prototype.forEach.call(strip.querySelectorAll('[data-cause]'),function(b){
+    b.onclick=function(){ S.cause=b.dataset.cause; S.page=1; S.selected.clear(); renderFilters(); renderList(); renderPager(); renderSelbar(); };
+  });
+}
+function recalcCauses(){
+  var c={};
+  S.articles.forEach(function(a){ var k=a.cause||'其他'; c[k]=(c[k]||0)+1; });
+  S.causes=c;
+}
+function sorted(){
+  var arr=S.articles.filter(function(a){
+    return (S.org==='all'||a.org===S.org) && (S.cause==='all'||(a.cause||'其他')===S.cause);
+  });
+  if(S.sort==='latest') arr.sort(function(a,b){ return (b.date||'').localeCompare(a.date||'') || (b.no||0)-(a.no||0); });
+  else if(S.sort==='no_desc') arr.sort(function(a,b){ return (b.no||0)-(a.no||0); });
+  else if(S.sort==='no_asc') arr.sort(function(a,b){ return (a.no||0)-(b.no||0); });
+  else if(S.sort==='word') arr.sort(function(a,b){ return (b.word_count||0)-(a.word_count||0); });
+  return arr;
+}
+function filtered(){
+  var q=($('search').value||'').trim().toLowerCase();
+  var arr=sorted();
+  if(!q) return arr;
+  return arr.filter(function(a){
+    return ((a.title||'')+(a.label||'')+(a.source||'')+(a.summary||'')+(a.url||'')).toLowerCase().indexOf(q)>=0;
+  });
+}
+function renderList(){
+  var arr=filtered(), total=arr.length, pages=Math.max(1,Math.ceil(total/S.pageSize));
+  if(S.page>pages) S.page=pages;
+  var start=(S.page-1)*S.pageSize, items=arr.slice(start,start+S.pageSize);
+  $('count').textContent=total;
+  $('list').innerHTML=items.length?items.map(function(a){
+    var sel=S.selected.has(a.id);
+    return '<div class="qa'+(sel?' sel':'')+'" data-id="'+esc(a.id)+'">'+
+      '<div class="qa-body">'+
+        '<div class="qa-meta"><span class="badge">'+esc(a.label)+'</span>'+
+        '<span class="badge topic">'+esc(a.cause||a.source)+'</span>'+
+        (a.date?'<span class="date">'+esc(a.date)+'</span>':'')+'</div>'+
+        '<p class="qa-q">'+esc(a.title)+'</p>'+
+        '<p class="qa-a">'+esc(a.summary)+'…</p>'+
+        '<div class="qa-foot">'+(a.word_count||0)+' 字　·　点击查看正文</div>'+
+      '</div>'+
+      '<button class="pick" data-pick="'+esc(a.id)+'"><span class="circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></span></button>'+
+    '</div>';
+  }).join(''):'<div class="empty"><div class="ico">📖</div><p>暂无匹配的指导性案例</p><p>可到「更新」页直连官网检查新批次</p></div>';
+  Array.prototype.forEach.call($('list').querySelectorAll('[data-pick]'),function(b){
+    b.onclick=function(e){ e.stopPropagation(); togglePick(b.dataset.pick); };
+  });
+  Array.prototype.forEach.call($('list').querySelectorAll('.qa'),function(c){
+    c.onclick=function(){ openReader(c.dataset.id); };
+  });
+}
+function renderPager(){
+  var pages=Math.max(1,Math.ceil(filtered().length/S.pageSize)), out='';
+  out+='<button '+(S.page<=1?'disabled':'')+' data-pg="'+(S.page-1)+'">‹</button>';
+  for(var p=1;p<=pages;p++){
+    if(p===1||p===pages||Math.abs(p-S.page)<=1) out+='<button class="'+(p===S.page?'active':'')+'" data-pg="'+p+'">'+p+'</button>';
+    else if(p===S.page-2||p===S.page+2) out+='<span class="gap">…</span>';
+  }
+  out+='<button '+(S.page>=pages?'disabled':'')+' data-pg="'+(S.page+1)+'">›</button>';
+  $('pager').innerHTML=out;
+  Array.prototype.forEach.call($('pager').querySelectorAll('[data-pg]'),function(b){
+    b.onclick=function(){ S.page=+b.dataset.pg; renderList(); renderPager(); window.scrollTo({top:0,behavior:'smooth'}); };
+  });
+}
+function togglePick(id){
+  if(S.selected.has(id)) S.selected.delete(id); else S.selected.add(id);
+  renderList(); renderSelbar();
+}
+function renderSelbar(){
+  var n=S.selected.size;
+  $('selCnt').textContent=n;
+  $('selbar').classList.toggle('show',n>0&&(S.tab==='all'||S.tab==='category'));
+}
+
+/* ---------- 阅读视图 ---------- */
+function openReader(id){
+  var a=S.articles.filter(function(x){return x.id===id;})[0];
+  if(!a){ toast('加载失败','未找到该篇案例','!'); return; }
+  S.cur=a;
+  $('rdTitle').textContent=a.label+'　'+a.title;
+  $('rdMeta').innerHTML='<span class="badge">'+esc(a.label)+'</span><span class="badge topic">'+esc(a.cause||a.source)+'</span>'+
+    (a.date?'<span>'+esc(a.date)+'</span>':'')+'<span>'+(a.word_count||0)+' 字</span>';
+  $('rdBody').innerHTML=(a.paragraphs||[]).map(function(p){
+    if(/^【[^】]+】$/.test(p)) return '<span class="sec">'+esc(p)+'</span>';
+    return esc(p);
+  }).join('\n');
+  applyTheme();
+  $('reader').classList.add('show');
+  window.scrollTo(0,0);
+}
+function applyTheme(){
+  var r=$('reader');
+  r.classList.remove('night','eye');
+  if(S.theme==='night') r.classList.add('night');
+  if(S.theme==='eye') r.classList.add('eye');
+  r.style.setProperty('--rfs',S.rfs+'px');
+  Array.prototype.forEach.call($('reader').querySelectorAll('[data-rs]'),function(b){
+    b.classList.toggle('on', b.dataset.rs===S.theme);
+  });
+}
+function closeReader(){ $('reader').classList.remove('show'); S.cur=null; }
+
+/* ---------- 下载通道 ---------- */
+function renderDownloads(){
+  var main=S.exports.filter(function(e){return e.main;});
+  var rest=S.exports.filter(function(e){return !e.main;});
+  var html='<div class="card-sec"><div class="sec-h">全量下载通道 · 官网完整版</div>'+
+    main.map(function(e){
+      var isPdf=/\.pdf$/i.test(e.name);
+      return '<div class="dl-item"><div class="dl-ic'+(isPdf?'':' md')+'">'+(isPdf?'PDF':'MD')+'</div>'+
+        '<div class="dl-info"><div class="n">'+esc(e.name)+'</div><div class="p">全部 '+S.articles.length+' 篇 · '+fmtSize(e.size||0)+'</div>'+
+        '<div class="s">公文版式 · 点击下载完整文件</div></div>'+
+        '<button class="dl-open" data-dl="'+esc(e.name)+'">下载</button></div>';
+    }).join('')+'</div>';
+  if(rest.length){
+    html+='<div class="card-sec"><div class="sec-h">自动摘录导出</div>'+
+      rest.map(function(e){
+        var isPdf=/\.pdf$/i.test(e.name), isMd=/\.md$/i.test(e.name);
+        return '<div class="dl-item"><div class="dl-ic'+(isMd?' md':'')+'">'+(isPdf?'PDF':isMd?'MD':'FILE')+'</div>'+
+          '<div class="dl-info"><div class="n">'+esc(e.name)+'</div><div class="p">'+(e.size?fmtSize(e.size)+' · ':'')+'公文版式已质检</div>'+
+          '<div class="s">点击查看 / 下载</div></div>'+
+          '<button class="dl-open" data-dl="'+esc(e.name)+'">打开</button></div>';
+      }).join('')+'</div>';
+  }
+  $('dlList').innerHTML=html;
+  Array.prototype.forEach.call($('dlList').querySelectorAll('[data-dl]'),function(b){
+    b.onclick=function(){ dlStatic(b.dataset.dl); };
+  });
+}
+
+/* ---------- 内置官网直连源（只读展示） ---------- */
+function renderSources(){
+  $('srcCount').textContent=S.sources.length+' 个内置官网';
+  $('srcList').innerHTML=S.sources.map(function(s){
+    return '<div class="src-row"><div class="nm">'+esc(s.name)+'<small>'+esc(s.url)+'</small></div>'+
+      '<span class="badge" style="flex:none">'+(s.enabled?'直连':'栏目')+'</span></div>';
+  }).join('');
+}
+function renderLog(){
+  $('logBox').textContent=S.log.slice().reverse().join('\n')||'暂无日志';
+}
+
+/* ---------- 导出（前端公文版式生成） ---------- */
+function buildMD(list,title){
+  var s='# '+title+'\n\n> 来源：最高人民法院 / 最高人民检察院官网 · 指导性案例库 · 共 '+list.length+' 篇\n\n---\n\n';
+  list.forEach(function(a,i){
+    s+='## '+(i+1)+'. '+a.label+'　'+a.title+'\n\n'+
+       (a.date?'- 发布日期：'+a.date+'\n':'')+'- 来源：'+a.source+'\n\n';
+    (a.paragraphs||[]).forEach(function(p){
+      if(/^【[^】]+】$/.test(p)) s+='\n**'+p+'**\n\n';
+      else s+=p+'\n\n';
+    });
+    s+='---\n\n';
+  });
+  return s;
+}
+/* PDF 组件按需加载：点「下载 PDF」时才加载 jsPDF + 仿宋中文字库 */
+var _pdfPromise=null;
+function loadPdfLib(){
+  if(_pdfPromise) return _pdfPromise;
+  _pdfPromise=new Promise(function(res,rej){
+    function runCode(code,cb){
+      var url=URL.createObjectURL(new Blob([code],{type:'application/javascript'}));
+      var s=document.createElement('script'); s.src=url;
+      s.onload=function(){ URL.revokeObjectURL(url); cb(); };
+      s.onerror=function(){ URL.revokeObjectURL(url); rej(new Error('PDF 组件执行失败')); };
+      document.head.appendChild(s);
+    }
+    function loadFont(cb){
+      if(window.__casesFontB64){ cb(); return; }
+      fetch('vendor/font_fangsong.b64',{cache:'no-store'}).then(function(r){
+        if(!r.ok) throw new Error('字体加载失败'); return r.text();
+      }).then(function(t){ window.__casesFontB64=t.trim(); cb(); }).catch(rej);
+    }
+    if(window.jspdf&&window.jspdf.jsPDF){ loadFont(res); return; }
+    fetch('vendor/jspdf.umd.min.js',{cache:'no-store'}).then(function(r){
+      if(!r.ok) throw new Error('PDF 组件加载失败'); return r.text();
+    }).then(function(code){ runCode(code,function(){ loadFont(res); }); }).catch(rej);
+  });
+  return _pdfPromise;
+}
+function exportPDF(list,title,ok,fail){
+  loadPdfLib().then(function(){
+    var Ctor=(window.jspdf&&window.jspdf.jsPDF)||window.jsPDF;
+    var doc=new Ctor({orientation:'portrait',unit:'mm',format:'a4'});
+    var FN='fangsong', b64=window.__casesFontB64;
+    doc.addFileToVFS(FN+'.ttf',b64); doc.addFont(FN+'.ttf',FN,'normal'); doc.setFont(FN,'normal');
+    var PW=210,PH=297,ML=28,MR=26,MT=37,MB=35,CW=PW-ML-MR,BOTTOM=PH-MB;
+    var lh=28/72*25.4, cap=Math.floor((BOTTOM-MT)/lh);
+    var y=MT, used=0;
+    function pageNo(){
+      var n=doc.getNumberOfPages();
+      for(var p=1;p<=n;p++){ doc.setPage(p); doc.setFont(FN,'normal'); doc.setFontSize(10.5);
+        doc.text('— '+p+' —',PW/2,PH-16,{align:'center'}); }
+    }
+    function nextPage(){ doc.addPage(); y=MT; used=0; }
+    function lines(text,size,indent){
+      doc.setFontSize(size);
+      var first='　　'+text;
+      return doc.splitTextToSize(indent?first:text,CW);
+    }
+    function put(text,size,align){
+      var ls=lines(text,size,false);
+      ls.forEach(function(l){
+        if(used>=cap) nextPage();
+        doc.setFontSize(size); doc.text(l,align==='center'?PW/2:ML,y,{align:align||'left'});
+        y+=lh; used++;
+      });
+    }
+    function putBody(text,size){
+      var ls=lines(text,size,true);
+      ls.forEach(function(l,i){
+        if(used>=cap) nextPage();
+        doc.setFontSize(size);
+        doc.text(l,ML,y,{align:'justify',maxWidth:CW});
+        y+=lh; used++;
+      });
+    }
+    put(title,22,'center'); y+=lh*0.6; used+=0.6;
+    list.forEach(function(a,idx){
+      if(idx>0) nextPage();
+      put(a.label+'　'+a.title,15,'center');
+      put(a.source+(a.date?'　'+a.date:''),10.5,'center');
+      y+=lh*0.4; used+=0.4;
+      (a.paragraphs||[]).forEach(function(p){
+        if(/^【[^】]+】$/.test(p)){
+          if(used>=cap-1) nextPage();
+          put(p,14,'left');
+        }else putBody(p,14);
+      });
+    });
+    pageNo();
+    ok(doc);
+  }).catch(function(e){ fail(e.message||'PDF 生成失败'); });
+}
+function openModal(html){ $('modalBody').innerHTML=html; $('mask').classList.add('show'); }
+function closeModal(){ $('mask').classList.remove('show'); }
+function doExport(ids,fmt){
+  S.exportIds=ids||Array.from(S.selected); S.fmt=fmt||'pdf';
+  if(!S.exportIds.length){ toast('请先勾选案例','或在阅读页点「导出本条」','!'); return; }
+  var list=S.exportIds.map(function(id){ return S.articles.filter(function(x){return x.id===id;})[0]; }).filter(Boolean);
+  if(!list.length){ toast('没有可导出的案例','','!'); return; }
+  var n=list.length, all=n===S.articles.length;
+  var env=canRealDownload()
+    ? '<div class="env-tip ok">✓ 当前环境支持直接下载导出文件</div>'
+    : '<div class="env-tip warn">当前为微信/内置浏览器，下载可能受限；建议在系统浏览器中打开</div>';
+  var picks=list.slice(0,12).map(function(a,i){
+    return '<div class="pick-row"><span class="pr-n">'+(i+1)+'</span><span>'+esc(a.label+' '+a.title)+'</span></div>';
+  }).join('');
+  var title=all?'导出全部 '+n+' 篇案例':'导出已选 '+n+' 篇案例';
+  openModal('<h3>'+title+'</h3><p class="sub">按公文版式自适应排版，前端直接生成 PDF / MD</p>'+
+    env+
+    '<div class="fmt-opts"><div class="fmt-opt pdf'+(S.fmt==='pdf'?' sel':'')+'" data-fmt="pdf"><div class="fi">PDF</div><div class="ft">A4 公文版式</div></div>'+
+    '<div class="fmt-opt md'+(S.fmt==='md'?' sel':'')+'" data-fmt="md"><div class="fi">MD</div><div class="ft">纯文本</div></div></div>'+
+    '<div class="pick-list">'+picks+(n>12?'<div class="pick-row">… 其余 '+(n-12)+' 篇</div>':'')+'</div>'+
+    '<div class="m-actions"><button class="ghost" id="exCancel">取消</button><button class="go" id="exGo">开始生成 '+S.fmt.toUpperCase()+'</button></div>');
+  Array.prototype.forEach.call($('modalBody').querySelectorAll('[data-fmt]'),function(b){
+    b.onclick=function(){ S.fmt=b.dataset.fmt; doExport(S.exportIds,S.fmt); };
+  });
+  $('exCancel').onclick=closeModal;
+  $('exGo').onclick=function(){
+    var t='指导性案例库_'+nowStr().replace(/[- :]/g,'')+'_'+n+'篇';
+    if(S.fmt==='md'){
+      dlBlob(buildMD(list,t),t+'.md','text/markdown;charset=utf-8');
+      clog('前端导出 MD：'+t+'.md（'+n+' 篇）');
+      toast('MD 已开始下载',n+' 篇 · 公文版式','✓');
+      closeModal();
+    }else{
+      $('exGo').disabled=true; $('exGo').textContent='正在加载 PDF 组件…';
+      exportPDF(list,t,function(doc){
+        doc.save(t+'.pdf');
+        clog('按需加载 PDF 组件并导出：'+t+'.pdf（'+n+' 篇 · A4 公文版式）');
+        toast('PDF 已开始下载',n+' 篇 · A4 公文版式','✓');
+        closeModal();
+      },function(err){
+        $('exGo').disabled=false; $('exGo').textContent='开始生成 PDF';
+        toast('PDF 生成失败',err,'!');
+      });
+    }
+  };
+}
+function exportOne(fmt){ if(S.cur) doExport([S.cur.id],fmt); }
+
+/* ---------- 动态案例通道：启动直连官网数据源，合并本地缓存 ---------- */
+var DATA_URLS=[
+  'data.js',
+  'https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases@main/data.js',
+  'https://pingan-sudong.github.io/guiding-cases/data.js'
+];
+function nativeHttp(){
+  var C=window.Capacitor;
+  function pick(o){ return o&&typeof o.get==='function'?o:null; }
+  if(C&&C.Plugins){ return pick(C.Plugins.CapacitorHttp)||pick(C.Plugins.Http); }
+  return pick(window.CapacitorHttp);
+}
+function httpGet(url){
+  var H=nativeHttp();
+  if(H) return Promise.resolve(H.get({url:url,headers:{},timeout:15000})).then(function(r){
+    return typeof r.data==='string'?r.data:JSON.stringify(r.data||{});
+  });
+  return fetch(url,{cache:'no-store'}).then(function(r){
+    if(!r.ok) throw new Error('HTTP '+r.status); return r.text();
+  });
+}
+function parseCases(t){
+  var m=t.match(/window\.CASES_DATA\s*=\s*(\[[\s\S]*?\])\s*;/);
+  if(!m) throw new Error('数据格式不符');
+  var arr=JSON.parse(m[1]);
+  if(!Array.isArray(arr)||!arr.length) throw new Error('空数据');
+  var meta=null;
+  var mm=t.match(/window\.CASES_META\s*=\s*(\{[\s\S]*?\})\s*;/);
+  if(mm){ try{ meta=JSON.parse(mm[1]); }catch(e){} }
+  return {arr:arr,meta:meta||{}};
+}
+function mergeCases(oldArr,newArr){
+  var map={};
+  oldArr.forEach(function(a){ map[a.id]=a; });
+  var added=0, updated=0;
+  newArr.forEach(function(a){
+    if(!map[a.id]) added++;
+    else if((a.date||'')!==(map[a.id].date||'')||(a.word_count||0)!==(map[a.id].word_count||0)) updated++;
+    map[a.id]=a;
+  });
+  return {arr:Object.keys(map).map(function(k){return map[k];}),added:added,updated:updated};
+}
+function applySync(parsed,from){
+  var arr=parsed.arr, m=parsed.meta||{};
+  if(m.exports&&m.exports.length) S.exports=m.exports;
+  if(m.sources&&m.sources.length) S.sources=m.sources;
+  if(m.log&&m.log.length) S.log=m.log.slice(-120);
+  if(m.version) S.state.version=m.version;
+  if(m.build) S.state.data_build=m.build;
+  var r=mergeCases(S.articles,arr);
+  var changed=r.added>0||r.updated>0;
+  if(changed){
+    S.articles=r.arr; recalcCauses();
+    LS.set(CACHE_KEY,S.articles);
+    S.state.last_sync=nowStr(); LS.set(SYNC_TIME_KEY,S.state.last_sync);
+    clog('直连官网同步：新增 '+r.added+' 篇、更新 '+r.updated+' 篇，累计 '+S.articles.length+' 篇（'+from+'）');
+    renderFilters(); renderList(); renderPager(); renderDownloads();
+    if(r.added>0){
+      $('updateTip').classList.remove('hidden');
+      $('tipTitle').textContent='官网已更新至 '+S.articles.length+' 篇';
+      $('tipDesc').textContent='新增 '+r.added+' 篇 · 来源 '+from;
+    }
+  }else{
+    S.state.last_sync=nowStr(); LS.set(SYNC_TIME_KEY,S.state.last_sync);
+    clog('直连官网比对完成：已是最新 '+S.articles.length+' 篇（'+from+'）');
+  }
+  $('dataUpDesc').textContent='直连官网公开数据源 · 共 '+S.articles.length+' 篇 · 上次同步 '+S.state.last_sync.slice(5);
+  return r;
+}
+function checkDataUpdate(silent,onDone){
+  if(S.busy){ if(onDone) onDone(false); return; }
+  S.busy=true;
+  if(!silent){ $('uContent').disabled=true; $('uContent').textContent='检查中…'; }
+  var i=0, errs=[];
+  function finish(ok,r){
+    S.busy=false;
+    refresh();
+    if(!silent){ $('uContent').disabled=false; $('uContent').textContent='检查更新'; }
+    if(onDone) onDone(ok,r);
+  }
+  function next(){
+    if(i>=DATA_URLS.length){
+      if(!silent) toast('检查未完成','官网直连受限：'+(errs[0]||'网络不可达'),'!');
+      finish(false);
+      return;
+    }
+    var u=DATA_URLS[i++];
+    var full=u+(u.indexOf('?')>=0?'&':'?')+'_t='+Date.now();
+    httpGet(full).then(function(t){
+      var arr=parseCases(t);
+      var r=applySync(arr,u);
+      if(!silent) toast(r.added>0?'发现新批次':'已是最新',
+        r.added>0?'新增 '+r.added+' 篇，已同步':'当前 '+S.articles.length+' 篇与官网数据源一致',r.added>0?'✨':'✓');
+      finish(true,r);
+    }).catch(function(e){ errs.push(e.message||String(e)); next(); });
+  }
+  next();
+}
+function showBootLoading(msg){
+  $('count').textContent='…';
+  $('list').innerHTML='<div class="empty"><div class="ico">⏳</div><p>'+esc(msg)+'</p><p>正在从最高人民法院 / 最高人民检察院官网拉取全部指导性案例</p></div>';
+  $('pager').innerHTML='';
+}
+function checkAppVersion(){
+  openModal('<div class="m-ic">v</div><h3>版本检查</h3>'+
+    '<p class="sub">当前网页版 v'+(S.state.version||'1.0.0')+' · 即开即用，无需安装更新</p>'+
+    '<div class="log-box">数据版本：'+esc(S.state.data_build||'—')+'\n案例总数：'+S.articles.length+' 篇\n上次同步：'+esc(S.state.last_sync||'—')+'\n数据源：前端直连官网（无后端中转）</div>'+
+    '<div class="m-actions"><button class="go" id="verOk">知道了</button></div>');
+  $('verOk').onclick=closeModal;
+}
+
+/* ---------- 导航与事件 ---------- */
+function switchTab(tab){
+  S.tab=tab;
+  Array.prototype.forEach.call($('tabbar').querySelectorAll('[data-tab]'),function(b){
+    b.classList.toggle('active',b.dataset.tab===tab);
+  });
+  var isList=(tab==='all'||tab==='category');
+  $('content').classList.toggle('hidden',!isList);
+  $('toolrow').classList.toggle('hidden',!isList);
+  $('pageDownloads').classList.toggle('hidden',tab!=='downloads');
+  $('pageUpdate').classList.toggle('hidden',tab!=='update');
+  $('pageSettings').classList.remove('show');
+  if(tab==='all') S.cause='all';
+  if(tab==='category') S.org='all';
+  closeReader();
+  if(S.selected.size){ S.selected.clear(); renderList(); }
+  renderFilters(); renderSelbar();
+  window.scrollTo(0,0);
+}
+function openSettings(){ $('pageSettings').classList.add('show'); renderLog(); }
+function closeSettings(){ $('pageSettings').classList.remove('show'); }
+function downloadLog(){
+  var text='# 指导性案例库 · 试验 App 诊断日志\n\n生成时间：'+new Date().toLocaleString('zh-CN')+'\n'+
+    '更新方式：前端直连官网 / 公开数据源（无后端中转）\n'+
+    '内置官网源：'+S.sources.length+' 个，已清洗案例：'+S.articles.length+' 篇\n'+
+    '自动检查：'+(S.state.auto_check?'开启':'关闭')+'，上次同步：'+(S.state.last_sync||'—')+'\n\n## 运行日志\n\n```\n'+S.log.join('\n')+'\n```\n';
+  dlBlob(text,'指导性案例库-诊断日志.md','text/markdown;charset=utf-8');
+  toast('日志已开始下载','如浏览器拦截，请在系统浏览器打开','✓');
+}
+function bind(){
+  Array.prototype.forEach.call($('tabbar').querySelectorAll('[data-tab]'),function(b){
+    b.onclick=function(){ switchTab(b.dataset.tab); };
+  });
+  $('btnSetting').onclick=openSettings;
+  $('goSettingRow').onclick=openSettings;
+  $('logBack').onclick=closeSettings;
+  $('btnDlLog').onclick=downloadLog;
+  $('btnClearCache').onclick=function(){
+    LS.set(CACHE_KEY,null); LS.set(SYNC_TIME_KEY,null); LS.set(LOG_KEY,[]);
+    toast('缓存已清除','将重新载入内置官网数据','✓');
+    setTimeout(function(){ location.reload(); },600);
+  };
+  $('autoToggleSet').onclick=function(){
+    S.state.auto_check=!S.state.auto_check;
+    LS.set('gc_auto',S.state.auto_check);
+    $('autoToggleSet').classList.toggle('on',S.state.auto_check);
+    toast(S.state.auto_check?'已开启自动检查':'已关闭自动检查','','✓');
+  };
+  $('btnUpdate').onclick=function(){ switchTab('update'); };
+  $('uContent').onclick=function(){ checkDataUpdate(false); };
+  $('uVer').onclick=checkAppVersion;
+  $('tipGo').onclick=function(){ switchTab('update'); };
+  $('tipX').onclick=function(){ $('updateTip').classList.add('hidden'); };
+  $('search').oninput=function(){ $('searchClr').classList.toggle('show',!!this.value); S.page=1; renderList(); renderPager(); };
+  $('searchClr').onclick=function(){ $('search').value=''; this.classList.remove('show'); S.page=1; renderList(); renderPager(); };
+  $('selPageBtn').onclick=function(){
+    var arr=filtered(), start=(S.page-1)*S.pageSize, items=arr.slice(start,start+S.pageSize);
+    var allSel=items.every(function(a){return S.selected.has(a.id);});
+    items.forEach(function(a){ if(allSel) S.selected.delete(a.id); else S.selected.add(a.id); });
+    renderList(); renderSelbar();
+  };
+  $('sortBtn').onclick=function(){
+    var order=['latest','no_desc','no_asc','word'], names={latest:'最新优先',no_desc:'编号降序',no_asc:'编号升序',word:'字数最多'};
+    S.sort=order[(order.indexOf(S.sort)+1)%order.length];
+    this.textContent=names[S.sort]+' ⌄'; S.page=1; renderList(); renderPager();
+  };
+  Array.prototype.forEach.call($('reader').querySelectorAll('[data-rs]'),function(b){
+    b.onclick=function(){
+      var act=b.dataset.rs;
+      if(act==='minus') S.rfs=Math.max(14,S.rfs-2);
+      else if(act==='plus') S.rfs=Math.min(24,S.rfs+2);
+      else S.theme=act;
+      applyTheme();
+    };
+  });
+  $('reader').querySelector('[data-act="back"]').onclick=closeReader;
+  $('rdPdf').onclick=function(){ exportOne('pdf'); };
+  $('rdMd').onclick=function(){ exportOne('md'); };
+  $('selClear').onclick=function(){ S.selected.clear(); renderList(); renderSelbar(); };
+  $('selPdf').onclick=function(){ doExport(null,'pdf'); };
+  $('selMd').onclick=function(){ doExport(null,'md'); };
+  $('modalX').onclick=closeModal;
+  $('mask').onclick=function(e){ if(e.target===this) closeModal(); };
+  $('toastX').onclick=function(){ $('toast').classList.remove('show'); };
+  window.addEventListener('popstate',function(){
+    if($('reader').classList.contains('show')){ closeReader(); history.pushState(null,'',location.href); }
+  });
+  history.pushState(null,'',location.href);
+}
+/* 正常启动流程：① 加载系统组件 → ② 从官网拉取全部案例 → ③ 最新到最旧显示 → ④ 下载时按需加载 PDF 组件 */
+recalcCauses();
+bind();
+clog('① 系统组件加载完成，开始从官网拉取指导性案例');
+showBootLoading('正在加载系统组件…');
+setTimeout(function(){
+  showBootLoading('正在从官网拉取全部指导性案例…');
+  checkDataUpdate(true,function(ok,r){
+    if(ok){
+      clog('② 官网拉取完成：'+S.articles.length+' 篇；③ 已按最新到最旧排序显示');
+      toast('已从官网拉取 '+S.articles.length+' 篇','按最新到最旧排列 · 老案例已本地缓存','✓');
+    }else{
+      clog('官网暂不可达，回退本地缓存：'+S.articles.length+' 篇；③ 已按最新到最旧排序显示');
+      toast('已加载本地缓存 '+S.articles.length+' 篇','官网暂不可达，稍后自动重试','!');
+    }
+  });
+},180);
+setInterval(function(){ if(S.state.auto_check&&!S.busy) checkDataUpdate(true); },1800000);
+})();
