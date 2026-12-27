@@ -733,7 +733,7 @@ function saveReaderProgress(){
   next[S.cur.id]={scrollTop:r.scrollTop,percent:pct,updatedAt:nowStr()};
   if(!saveProgressMap(next)) return;
   var el=$('rdProgress');
-  if(el) el.textContent='已读 '+pct+'%';
+  if(el) el.textContent=pct>0?('已读 '+pct+'%'):'未读';
 }
 var _progressTimer=null;
 function scheduleReaderProgress(){
