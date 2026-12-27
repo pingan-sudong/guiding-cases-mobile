@@ -1488,6 +1488,22 @@ function downloadAndOpenRemote(url,name,mime,size,meta){
     return GCFile.open(target,mime,name);
   });
 }
+
+/* 浏览器端：应用内 PDF 直接预览（无需切到文件管理器） */
+function openPdfInApp(url,name){
+  var v=$('pdfView');
+  if(!v) return false;
+  $('pvFrame').src=url+'#toolbar=1&view=FitH';
+  $('pvName').textContent=name||'PDF 预览';
+  v.classList.add('show');
+  return true;
+}
+function closePdfInApp(){
+  var v=$('pdfView');
+  if(!v) return;
+  v.classList.remove('show');
+  var f=$('pvFrame'); if(f) f.src='about:blank';
+}
 function openStaticFile(fn){
   var url=exportsUrl(fn), abs=absUrl(url);
   var x=dlHist().filter(function(y){return y.file===fn||y.name===fn||y.alias===fn;})[0];
@@ -1525,6 +1541,10 @@ function openStaticFile(fn){
     return;
   }
   if(/\.pdf$/i.test(fn)){
+    if(openPdfInApp(abs,name)){
+      toast('已在应用内打开',name+' · 可点「用系统应用打开」分享给 WPS / PDF 阅读器','','✓');
+      return;
+    }
     window.open(abs,'_blank');
     return;
   }
@@ -1700,7 +1720,31 @@ function renderDownloads(){
       rest.map(item).join('')+'</div>';
   }
   var staticWrap=hasStatic?'<div id="staticExportWrap"'+(S.exportSource==='dynamic'?' class="hidden"':'')+'>'+staticInner+'</div>':'';
-  var html=pathHint+sourceBar+dynamicWrap+staticWrap;
+  var volAll=main.filter(function(e){return e.name==='全部指导性案例.pdf';})[0];
+  var volCourt=main.filter(function(e){return e.name==='最高人民法院指导性案例全册.pdf';})[0];
+  var volJcy=main.filter(function(e){return e.name==='最高人民检察院指导性案例全册.pdf';})[0];
+  var volHtml='';
+  if(volAll||volCourt||volJcy){
+    function vItem(e,label){
+      if(!e) return '';
+      var got=dlHas(e.name);
+      return '<div class="dl-item org-item"><div class="dl-ic">全</div>'+
+        '<div class="dl-info"><div class="n">'+esc(label)+'</div>'+
+        '<div class="p">'+(e.size?fmtSize(e.size)+' · ':'')+(got?'已下载过 · 可直接打开':'固定全册，含封面 / 目录 / 页码')+'</div></div>'+
+        '<div class="dl-actions">'+
+        '<button class="dl-open ghost" data-static-open="'+esc(e.name)+'">打开</button>'+
+        '<button class="dl-open'+(got?' ghost':'')+'" data-dl="'+esc(e.name)+'" data-size="'+(e.size||0)+'">'+(got?'重新下载':'一键下载')+'</button>'+
+        '</div></div>';
+    }
+    volHtml='<div class="card-sec"><div class="sec-h">一键下载全册'+
+      '<button class="up-btn" id="dlAllBooks" style="margin-left:auto">全部下载</button></div>'+
+      '<div class="dl-note">三个全册一次打包下载到手机「下载 / Download」目录：全库、最高院、最高检各一册（PDF + 同名 MD）。</div>'+
+      vItem(volAll,'全部指导性案例（最高法 + 最高检）')+
+      vItem(volCourt,'最高人民法院指导性案例全册')+
+      vItem(volJcy,'最高人民检察院指导性案例全册')+
+      '</div>';
+  }
+  var html=pathHint+volHtml+sourceBar+dynamicWrap+staticWrap;
   var hist=dlHist();
   html+='<div class="card-sec"><div class="sec-h">本页导出记录'+(hist.length?' · '+hist.length+' 条':'')+
     (hist.length?'<button class="up-btn ghost" id="histClear" style="margin-left:auto">清空</button>':'')+'</div>';
@@ -1750,6 +1794,12 @@ function renderDownloads(){
   });
   var nativeRefresh=$('nativeRefresh');
   if(nativeRefresh) nativeRefresh.onclick=renderNativeFiles;
+  var dab=$('dlAllBooks');
+  if(dab) dab.onclick=function(){
+    var picks=main.filter(function(e){return /全册\.pdf$|全部指导性案例\.pdf$/.test(e.name);});
+    toast('开始依次下载','共 '+picks.length+' 个全册 PDF，请留意浏览器下载提示','✓');
+    picks.forEach(function(e,i){ setTimeout(function(){ dlStatic(e.name,e.size||0); }, i*900); });
+  };
   var sourceSel=$('exportSource');
   if(sourceSel){
     sourceSel.onchange=function(){
@@ -3540,6 +3590,18 @@ function bind(){
     if(open){ e.stopPropagation(); openReader(open.dataset.openCase); }
   });
   $('modalX').onclick=closeModal;
+  var pvB=$('pvBack'); if(pvB) pvB.onclick=closePdfInApp;
+  var pvO=$('pvOpen'); if(pvO) pvO.onclick=function(){
+    var f=$('pvFrame'); if(!f||!f.src) return;
+    var u=f.src.split('#')[0];
+    var w=window.open(u,'_blank');
+    if(!w) toast('无法唤起系统应用','请允许弹出窗口，或先「下载到手机」再从文件管理打开','!');
+  };
+  var pvD=$('pvDl'); if(pvD) pvD.onclick=function(){
+    var f=$('pvFrame'); if(!f||!f.src) return;
+    var u=f.src.split('#')[0], n=decodeURIComponent(u.split('/').pop());
+    dlStatic(n);
+  };
   $('mask').onclick=function(e){ if(e.target===this) closeModal(); };
   $('toastX').onclick=function(){ $('toast').classList.remove('show'); };
   window.addEventListener('popstate',function(){
