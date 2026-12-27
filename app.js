@@ -415,11 +415,10 @@ function renderDynamicExport(){
     orgs.map(function(o){
       var n=orgExportIds(o.key).length;
       var icon=o.key==='最高检'?'检':o.key==='最高法'?'法':'全';
-      return '<div class="dl-item org-item">'+
+      return '<div class="dl-item org-item export-card">'+
         '<div class="dl-ic">'+icon+'</div>'+
         '<div class="dl-info"><div class="n">'+esc(o.short)+' · '+n+' 篇</div>'+
-        '<div class="p">'+esc(o.desc)+'</div>'+
-        '<div class="s export-format">MD 可存档导入；PDF 公文排版</div></div>'+
+        '<div class="p">'+esc(o.desc)+'</div></div>'+
         '<div class="dl-actions">'+
           '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="md">导出 MD</button>'+
           '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="pdf">导出 PDF</button>'+
