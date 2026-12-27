@@ -1896,7 +1896,7 @@ function printPreviewText(){
 }
 var filePreview={name:'',text:'',blob:null,markdown:false};
 function setFilePreviewActions(isFile){
-  ['rdFav','rdNote','rdPdf','rdDocx','rdMd'].forEach(function(id){
+  ['rdFav','rdNote','rdExport'].forEach(function(id){
     var el=$(id); if(el) el.classList.toggle('hidden',isFile);
   });
   ['rdPrint','rdSave'].forEach(function(id){
@@ -1905,11 +1905,67 @@ function setFilePreviewActions(isFile){
 }
 
 /* ---------- 导出（前端公文版式生成） ---------- */
-function buildMD(list,title){
-  var s='# '+title+'\n\n> 来源：最高人民法院 / 最高人民检察院官网 · 指导性案例库 · 共 '+list.length+' 篇\n\n---\n\n';
+function exportNoteParagraphs(a){
+  var byIndex={};
+  S.notes.filter(function(n){return n.caseId===a.id;}).forEach(function(n){
+    var pi=typeof n.pi==='number'&&a.paragraphs[n.pi]&&a.paragraphs[n.pi].indexOf(n.quote||'')>=0?n.pi:-1;
+    if(pi<0&&n.quote){
+      pi=(a.paragraphs||[]).findIndex(function(p){return p.indexOf(n.quote)>=0;});
+    }
+    if(pi<0) pi=(a.paragraphs||[]).length;
+    (byIndex[pi]=byIndex[pi]||[]).push(n);
+  });
+  Object.keys(byIndex).forEach(function(k){
+    byIndex[k].sort(function(x,y){return String(x.createdAt||'').localeCompare(String(y.createdAt||''));});
+  });
+  var out=[];
+  (a.paragraphs||[]).forEach(function(p,i){
+    out.push(p);
+    (byIndex[i]||[]).forEach(function(n){
+      var quote=String(n.quote||'').replace(/\s+/g,' ').trim();
+      var note=String(n.note||'').replace(/\s+/g,' ').trim();
+      var text='【批注】';
+      if(quote) text+='摘录：“'+quote+'”';
+      if(note) text+=(quote?'；批注：':'批注：')+note;
+      if(text!=='【批注】') out.push(text);
+    });
+  });
+  var endNotes=byIndex[(a.paragraphs||[]).length]||[];
+  endNotes.forEach(function(n){
+    var note=String(n.note||'').replace(/\s+/g,' ').trim();
+    if(note) out.push('【批注】'+note);
+  });
+  return out;
+}
+function prepareExportList(list,opts){
+  opts=opts||{};
+  var clean=opts.version==='clean';
+  return (list||[]).map(function(original){
+    var a=Object.assign({},original);
+    if(clean){
+      a.date='';
+      a.source='';
+      a.url='';
+    }
+    a.paragraphs=(a.paragraphs||[]).slice();
+    if(opts.includeNotes) a.paragraphs=exportNoteParagraphs(a);
+    return a;
+  });
+}
+function buildMD(list,title,opts){
+  opts=opts||{};
+  var clean=opts.version==='clean';
+  var s='# '+title+'\n\n';
+  if(!clean){
+    s+='> 来源：最高人民法院 / 最高人民检察院官网 · 指导性案例库 · 共 '+list.length+' 篇\n\n';
+  }
+  s+='---\n\n';
   list.forEach(function(a,i){
-    s+='## '+(i+1)+'. '+a.label+'　'+a.title+'\n\n'+
-       (a.date?'- 发布日期：'+a.date+'\n':'')+'- 来源：'+a.source+'\n\n';
+    s+='## '+(i+1)+'. '+a.label+'　'+a.title+'\n\n';
+    if(a.date) s+='- 发布日期：'+a.date+'\n';
+    if(a.source) s+='- 来源：'+a.source+'\n';
+    if(a.url) s+='- 原文链接：['+a.url+']('+a.url+')\n';
+    s+='\n';
     (a.paragraphs||[]).forEach(function(p){
       if(/^【[^】]+】$/.test(p)) s+='\n**'+p+'**\n\n';
       else s+=p+'\n\n';
@@ -1918,7 +1974,8 @@ function buildMD(list,title){
   });
   return s;
 }
-function buildWordHtml(list,title){
+function buildWordHtml(list,title,opts){
+  opts=opts||{};
   var css='@page{size:A4;margin:37mm 26mm 35mm 28mm}'+
     'body{font-family:"FangSong_GB2312","仿宋_GB2312","FangSong","仿宋","SimSun","宋体",serif;font-size:16pt;line-height:1.5;color:#000}'+
     'h1{font-family:"方正小标宋简体","FZXiaoBiaoSong-B05S","SimSun","宋体",serif;font-size:22pt;font-weight:normal;text-align:center;line-height:1.4;margin:0 0 18pt;page-break-after:avoid}'+
@@ -1928,17 +1985,24 @@ function buildWordHtml(list,title){
     'p{margin:0 0 4pt;text-indent:2em;text-align:justify;orphans:2;widows:2}'+
     'p.label{page-break-after:avoid;break-after:avoid}'+
     'p b{font-family:"SimHei","黑体",sans-serif;font-weight:normal}'+
+    '.src a{color:#2B579A;text-decoration:underline;word-break:break-all}'+
     '@media print{'+
     'html,body{background:#fff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
     'h1,h2,.meta,.src,p.label{break-inside:avoid-page;page-break-inside:avoid}'+
     'h2{break-before:page;page-break-before:always}'+
     'h2.first{break-before:auto;page-break-before:auto}'+
     '}';
-  var body='<h1>'+esc(title)+'</h1>'+
-    '<p class="src">来源：最高人民法院 / 最高人民检察院官网 · 共 '+list.length+' 篇 · 导出时间 '+esc(nowStr())+'</p>';
+  var body='<h1>'+esc(title)+'</h1>';
+  if(opts.version!=='clean'){
+    body+='<p class="src">来源：最高人民法院 / 最高人民检察院官网 · 共 '+list.length+' 篇 · 导出时间 '+esc(nowStr())+'</p>';
+  }
   list.forEach(function(a,i){
     body+='<h2 class="'+(i===0?'first':'')+'">'+esc((i+1)+'. '+a.label+'　'+a.title)+'</h2>';
-    body+='<p class="meta">发布日期：'+esc(a.date||'')+'　来源：'+esc(a.source||'')+'</p>';
+    var metaParts=[];
+    if(a.date) metaParts.push('发布日期：'+esc(a.date));
+    if(a.source) metaParts.push('来源：'+esc(a.source));
+    if(metaParts.length) body+='<p class="meta">'+metaParts.join('　')+'</p>';
+    if(a.url) body+='<p class="src">原文链接：<a href="'+esc(a.url)+'">'+esc(a.url)+'</a></p>';
     (a.paragraphs||[]).forEach(function(p){
       p=String(p||'').trim();
       if(!p) return;
@@ -2005,6 +2069,16 @@ function docxParagraphXml(text,style,opts){
   }
   return '<w:p>'+pPr+boldPrefix+docxRunXml(text,boldWhole)+'</w:p>';
 }
+function docxUrlParagraphXml(url,relId){
+  var pPr='<w:pPr><w:spacing w:before="0" w:after="120" w:line="480" w:lineRule="exact"/>'+
+    '<w:wordWrap w:val="0"/></w:pPr>';
+  var rPr='<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="仿宋_GB2312" w:cs="Times New Roman"/>'+
+    '<w:sz w:val="24"/><w:szCs w:val="24"/>';
+  var label='<w:r><w:rPr>'+rPr+'</w:rPr><w:t xml:space="preserve">原文链接：</w:t></w:r>';
+  var link='<w:r><w:rPr>'+rPr+'<w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr>'+
+    '<w:t xml:space="preserve">'+docxXmlEscape(url)+'</w:t></w:r>';
+  return '<w:p>'+pPr+label+'<w:hyperlink r:id="'+docxXmlEscape(relId)+'" w:history="1">'+link+'</w:hyperlink></w:p>';
+}
 function docxPageRunXml(text){
   return '<w:r><w:rPr>'+
     '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="宋体" w:cs="Times New Roman"/>'+
@@ -2028,7 +2102,16 @@ function docxFooterXml(type){
     '<w:spacing w:before="0" w:after="0" w:line="360" w:lineRule="auto"/></w:pPr>'+
     docxPageRunXml('— ')+field+docxPageRunXml(' —')+'</w:p></w:ftr>';
 }
-function buildDocxDocumentXml(list,title){
+function buildDocxDocumentXml(list,title,opts){
+  opts=opts||{};
+  var rels=[], urlRids={}, nextRid=100;
+  function urlRid(url){
+    if(urlRids[url]) return urlRids[url];
+    var id='rId'+(nextRid++);
+    urlRids[url]=id;
+    rels.push({id:id,target:url});
+    return id;
+  }
   var xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '+
     'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>';
@@ -2037,21 +2120,28 @@ function buildDocxDocumentXml(list,title){
     jc:'center',
     spacing:'<w:spacing w:before="0" w:after="360" w:line="600" w:lineRule="exact"/>'
   });
-  xml+=docxParagraphXml('来源：最高人民法院 / 最高人民检察院官网 · 共 '+list.length+' 篇 · 导出时间 '+nowStr(),'Meta',{
-    keepNext:true,
-    spacing:'<w:spacing w:before="0" w:after="180" w:line="480" w:lineRule="exact"/>'
-  });
+  if(opts.version!=='clean'){
+    xml+=docxParagraphXml('来源：最高人民法院 / 最高人民检察院官网 · 共 '+list.length+' 篇 · 导出时间 '+nowStr(),'Meta',{
+      keepNext:true,
+      spacing:'<w:spacing w:before="0" w:after="180" w:line="480" w:lineRule="exact"/>'
+    });
+  }
   list.forEach(function(a,i){
     xml+=docxParagraphXml((i+1)+'. '+(a.label||'')+'　'+(a.title||''),'Heading1',{
       pageBefore:i>0,
       keepNext:true,
       spacing:'<w:spacing w:before="240" w:after="120" w:line="560" w:lineRule="exact"/>'
     });
-    var meta=[a.date,a.source].filter(Boolean).join('　');
-    if(meta) xml+=docxParagraphXml(meta,'Meta',{
+    var metaParts=[];
+    if(a.date) metaParts.push(a.date);
+    if(a.source) metaParts.push(a.source);
+    if(metaParts.length) xml+=docxParagraphXml(metaParts.join('　'),'Meta',{
       keepNext:true,
       spacing:'<w:spacing w:before="0" w:after="120" w:line="480" w:lineRule="exact"/>'
     });
+    if(a.url){
+      xml+=docxUrlParagraphXml(a.url,urlRid(a.url));
+    }
     (a.paragraphs||[]).forEach(function(p){
       p=String(p||'').trim();
       if(!p) return;
@@ -2071,7 +2161,7 @@ function buildDocxDocumentXml(list,title){
     '<w:pgMar w:top="2098" w:right="1474" w:bottom="1984" w:left="1587" w:header="851" w:footer="1587" w:gutter="0"/>'+
     '<w:pgNumType w:start="1"/>'+
     '</w:sectPr></w:body></w:document>';
-  return xml;
+  return {xml:xml,rels:rels};
 }
 function buildDocxStylesXml(){
   var bodyFont='仿宋_GB2312';
@@ -2169,7 +2259,11 @@ function buildZipBlob(entries){
     type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   });
 }
-function buildDocxBlob(list,title){
+function buildDocxBlob(list,title,opts){
+  var docxParts=buildDocxDocumentXml(list,title,opts);
+  var externalRels=(docxParts.rels||[]).map(function(r){
+    return '<Relationship Id="'+docxXmlEscape(r.id)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="'+docxXmlEscape(r.target)+'" TargetMode="External"/>';
+  }).join('');
   return buildZipBlob([
     {name:'[Content_Types].xml',content:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
@@ -2191,6 +2285,7 @@ function buildDocxBlob(list,title){
       '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>'+
       '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/>'+
       '<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>'+
+      externalRels+
       '</Relationships>'},
     {name:'word/styles.xml',content:buildDocxStylesXml()},
     {name:'word/settings.xml',content:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
@@ -2199,7 +2294,7 @@ function buildDocxBlob(list,title){
       '</w:settings>'},
     {name:'word/footer1.xml',content:docxFooterXml('odd')},
     {name:'word/footer2.xml',content:docxFooterXml('even')},
-    {name:'word/document.xml',content:buildDocxDocumentXml(list,title)}
+    {name:'word/document.xml',content:docxParts.xml}
   ]);
 }
 function showPdfPrintBlocked(fileName,htmlUrl,meta){
@@ -2426,20 +2521,23 @@ async function exportPDF(list,title,ok,fail,token){
       if(nextText) keep=Math.min(2,wrapBody(nextText,size,true,false).length);
       if(y+(headingLines+keep)*lh>BOTTOM+0.15) nextPage();
     }
-    function drawTokLine(line,size,mode,bold){ /* mode: justify | left | center */
+    function drawTokLine(line,size,mode,bold,linkUrl){ /* mode: justify | left | center */
       if(yWouldOverflow(lh)) nextPage();
       ctx.font=fontOf(size,bold); ctx.fillStyle='#000000'; ctx.textAlign='left';
-      var toks=line.toks,w=line.w,gap=0,x=ML;
+      var toks=line.toks,w=line.w,gap=0,x=ML,top=y-size*0.82;
       if(mode==='justify'&&toks.length>1) gap=(CW-w)/(toks.length-1); /* 两端对齐：仅词间加隙，不断英文词 */
       if(mode==='center') x=ML+(CW-w)/2;
       toks.forEach(function(t){
         ctx.fillText(t,x,y);
         x+=ctx.measureText(t).width+gap;
       });
+      if(linkUrl){
+        try{ doc.link(x-w,top,w,size*1.25,{url:linkUrl}); }catch(e){}
+      }
       y+=lh; used++;
     }
-    function putLine(text,size,mode,bold){
-      wrapBody(text,size,false,bold).forEach(function(l){ drawTokLine(l,size,mode,bold); });
+    function putLine(text,size,mode,bold,linkUrl){
+      wrapBody(text,size,false,bold).forEach(function(l){ drawTokLine(l,size,mode,bold,linkUrl); });
     }
     function putBody(text,size){
       var ls=wrapBody(text,size,true,false);
@@ -2461,6 +2559,11 @@ async function exportPDF(list,title,ok,fail,token){
       if(metaText){
         putLine(metaText,10.5,'center',false);
         y+=lh*0.4; used+=0.4;
+      }
+      if(a.url){
+        putLine('原文链接：',9,'left',false);
+        putLine(a.url,9,'left',false,a.url);
+        y+=lh*0.25;
       }
       var paragraphs=a.paragraphs||[];
       paragraphs.forEach(function(p,pi){
@@ -2485,8 +2588,12 @@ async function exportPDF(list,title,ok,fail,token){
     fail(e.message||'PDF 生成失败');
   }
 }
-function openModal(html){ $('modalBody').innerHTML=html; $('mask').classList.add('show'); }
-function closeModal(){ $('mask').classList.remove('show'); }
+function openModal(html){
+  $('modal').className='modal'+(String(html).indexOf('name="exVersion"')>=0?' export-modal':'');
+  $('modalBody').innerHTML=html;
+  $('mask').classList.add('show');
+}
+function closeModal(){ $('mask').classList.remove('show'); $('modal').className='modal'; }
 function exportOrg(org,fmt){
   var ids=orgExportIds(org);
   if(!ids.length){ toast('当前没有可导出的案例','请先检查官网数据同步','!'); return; }
@@ -2508,7 +2615,8 @@ function exportOrg(org,fmt){
 }
 async function exportPdfBatches(ids,opts){
   opts=opts||{};
-  var allList=ids.map(function(id){ return S.articles.filter(function(x){return x.id===id;})[0]; }).filter(Boolean);
+  var rawList=ids.map(function(id){ return S.articles.filter(function(x){return x.id===id;})[0]; }).filter(Boolean);
+  var allList=prepareExportList(rawList,opts);
   if(!allList.length){ toast('没有可导出的案例','','!'); return; }
   var size=50, total=Math.ceil(allList.length/size), token={cancelled:false};
   activePdfExport=token;
@@ -2540,11 +2648,14 @@ async function exportPdfBatches(ids,opts){
         if(token.cancelled||(pdfErr&&pdfErr.message==='EXPORT_CANCELLED')) throw pdfErr;
         pdfFailed=true;
         clog('第'+(bi+1)+'批 PDF 失败，改用 Word：'+((pdfErr&&pdfErr.message)||String(pdfErr)));
-        blob=buildDocxBlob(chunk,title);
+        blob=buildDocxBlob(chunk,title,opts);
         fileName=ensureFileExt(title+'_PDF备用Word版','docx');
       }
       if(token.cancelled) break;
-      var regen=Object.assign({},opts.regen||{},{ids:chunk.map(function(a){return a.id;}),fmt:'pdf',title:title});
+      var regen=Object.assign({},opts.regen||{},{
+        ids:chunk.map(function(a){return a.id;}),fmt:'pdf',title:title,
+        version:opts.version||'annotated',includeNotes:!!opts.includeNotes
+      });
       dlRecord(fileName,blob.size||0,pdfFailed?'分批Word兜底导出':'分批PDF导出',regen,fileName,{
         org:opts.org||'',fmt:pdfFailed?'docx':'pdf',dynamic:opts.dynamic!==false,count:chunk.length,
         scope:'batch',batch:bi+1,status:'saving',pdfFallback:pdfFailed
@@ -2595,7 +2706,7 @@ async function exportPdfDirect(list,fileName,title,meta){
     activePdfExport=null;
     if(err&&err.message==='EXPORT_CANCELLED') throw err;
     clog('PDF 生成失败，改为生成 DOCX：'+((err&&err.message)||String(err)));
-    var docxBlob=buildDocxBlob(list,title);
+    var docxBlob=buildDocxBlob(list,title,meta||{});
     var docxName=ensureFileExt(stripExt(fileName)+'_PDF备用Word版','docx');
     var docxMeta=Object.assign({},meta,{
       fmt:'docx',count:list.length,pdfFallback:true,
@@ -2728,8 +2839,13 @@ function doExport(ids,fmt,opts){
     toast('有 '+missing.length+' 篇不在当前数据中','请先同步数据、重新勾选后再导出；不会静默少导。','!');
     return;
   }
-  var list=S.exportIds.map(function(id){ return byId[id]; });
+  var rawList=S.exportIds.map(function(id){ return byId[id]; });
+  var version=opts.version||S.exportOpts.version||'annotated';
+  var includeNotes=!!(opts.includeNotes||S.exportOpts.includeNotes);
+  var genOptions={version:version,includeNotes:includeNotes};
+  var list=prepareExportList(rawList,genOptions);
   var n=list.length, all=n===S.articles.length;
+  var noteCount=S.notes.filter(function(note){return S.exportIds.indexOf(note.caseId)>=0;}).length;
   var title=opts.title||(all?'导出全部 '+n+' 篇案例':'导出已选 '+n+' 篇案例');
   var nativeDocxReady=GCFile.hasMethod('generateDocx')||GCFile.hasMethod('generateDocxFromCache');
   var env=GCFile.isNative
@@ -2745,8 +2861,22 @@ function doExport(ids,fmt,opts){
   var picks=list.slice(0,12).map(function(a,i){
     return '<div class="pick-row"><span class="pr-n">'+(i+1)+'</span><span>'+esc(a.label+' '+a.title)+'</span></div>';
   }).join('');
+  var exportOptions='<div class="export-opts">'+
+    '<p class="opt-label">正文版本</p>'+
+    '<div class="radio-grid">'+
+      '<label class="radio-card'+(version==='annotated'?' sel':'')+'"><input type="radio" name="exVersion" value="annotated"'+(version==='annotated'?' checked':'')+'>'+
+        '<span><span class="rt">来源标注版</span><span class="rd">保留发布日期、来源和原文链接</span></span></label>'+
+      '<label class="radio-card'+(version==='clean'?' sel':'')+'"><input type="radio" name="exVersion" value="clean"'+(version==='clean'?' checked':'')+'>'+
+        '<span><span class="rt">纯净阅读版</span><span class="rd">仅保留标题、正文和原有章节</span></span></label>'+
+    '</div>'+
+    '<label class="check-row'+(noteCount?'':' disabled')+'">'+
+      '<input type="checkbox" id="exNotes"'+(includeNotes?' checked':'')+(noteCount?'':' disabled')+'>'+
+      '<span>同时包含摘录与批注'+
+        '<small>'+(noteCount?'按原文位置附在对应段落后；本次共 '+noteCount+' 条批注。':'当前导出范围没有批注，可先在阅读页选中文字添加批注。')+'</small>'+
+      '</span></label>'+
+  '</div>';
   openModal('<h3>'+esc(title)+'</h3><p class="sub">'+(opts.dynamic?'按当前已同步数据实时生成；新增案例同步后会进入下一次导出。':'按公文版式自适应排版，可导出 PDF、Word 或 Markdown。')+'</p>'+
-    env+largeWarn+
+    env+largeWarn+exportOptions+
     '<div class="fmt-opts three"><div class="fmt-opt pdf'+(S.fmt==='pdf'?' sel':'')+'" data-fmt="pdf"><div class="fi">PDF</div><div class="ft">JS直出A4</div></div>'+
     '<div class="fmt-opt docx'+(S.fmt==='docx'?' sel':'')+'" data-fmt="docx"><div class="fi">DOCX</div><div class="ft">Word文档</div></div>'+
     '<div class="fmt-opt md'+(S.fmt==='md'?' sel':'')+'" data-fmt="md"><div class="fi">MD</div><div class="ft">Markdown</div></div></div>'+
@@ -2756,6 +2886,23 @@ function doExport(ids,fmt,opts){
     '<div class="m-actions"><button class="ghost" id="exCancel">取消</button><button class="go" id="exGo">开始生成 '+S.fmt.toUpperCase()+'</button></div>');
   var nameInput=$('exName');
   if(nameInput){ nameInput.focus(); nameInput.setSelectionRange(nameInput.value.length,nameInput.value.length); }
+  Array.prototype.forEach.call($('modalBody').querySelectorAll('[name="exVersion"]'),function(radio){
+    radio.addEventListener('change',function(){
+      version=radio.value;
+      S.exportOpts.version=version;
+      Array.prototype.forEach.call($('modalBody').querySelectorAll('.radio-card'),function(card){
+        var input=card.querySelector('input[type="radio"]');
+        card.classList.toggle('sel',!!input&&input.checked);
+      });
+    });
+  });
+  var notesInput=$('exNotes');
+  if(notesInput){
+    notesInput.addEventListener('change',function(){
+      includeNotes=notesInput.checked;
+      S.exportOpts.includeNotes=includeNotes;
+    });
+  }
   Array.prototype.forEach.call($('modalBody').querySelectorAll('[data-fmt]'),function(b){
     b.onclick=function(){
       var nextFmt=b.dataset.fmt;
@@ -2788,20 +2935,35 @@ function doExport(ids,fmt,opts){
     if(exBtn.disabled) return;
     exBtn.disabled=true;
     exBtn.textContent='正在生成…';
+    var versionRadio=$('modalBody').querySelector('input[name="exVersion"]:checked');
+    if(versionRadio) version=versionRadio.value;
+    if($('exNotes')) includeNotes=$('exNotes').checked;
+    S.exportOpts.version=version;
+    S.exportOpts.includeNotes=includeNotes;
+    genOptions={version:version,includeNotes:includeNotes};
+    list=prepareExportList(rawList,genOptions);
     var rawName=$('exName')? $('exName').value:nameBase;
-    var t=ensureFileExt(sanitizeFileName(rawName,nameBase),S.fmt);
+    var nameStem=stripExt(rawName);
+    if(nameStem===defaultBase){
+      if(version==='clean') nameStem+='_纯净版';
+      if(includeNotes) nameStem+='_含批注';
+    }
+    var t=ensureFileExt(sanitizeFileName(nameStem,nameBase),S.fmt);
     var regen=opts.regen||{ids:S.exportIds,fmt:S.fmt,title:title};
+    regen.version=version;
+    regen.includeNotes=includeNotes;
     var restoreExButton=function(){
       var b=$('exGo');
       if(b){ b.disabled=false; b.textContent='开始生成 '+String(S.fmt||'').toUpperCase(); }
     };
     if(S.fmt==='pdf'){
-      var pdfMeta={count:n,org:opts.org,fmt:'pdf',dynamic:opts.dynamic,regen:regen};
+      var pdfMeta=Object.assign({count:n,org:opts.org,fmt:'pdf',dynamic:opts.dynamic,regen:regen},genOptions);
       if(n>50){
         closeModal();
         exportPdfBatches(S.exportIds,{
           title:title,filePrefix:opts.filePrefix,regen:regen,
-          org:opts.org,dynamic:opts.dynamic
+          org:opts.org,dynamic:opts.dynamic,
+          version:version,includeNotes:includeNotes
         }).catch(function(err){
           clog('分批 PDF 导出失败：'+((err&&err.message)||String(err)));
           toast('PDF 分批生成失败','可减少篇数，或改用 Word 导出','!');
@@ -2822,24 +2984,24 @@ function doExport(ids,fmt,opts){
       });
     }else if(S.fmt==='md'){
       try{
-        var md=buildMD(list,title.replace(/^导出/,''));
-        var mdMeta={count:n,org:opts.org,fmt:'md',dynamic:opts.dynamic,regen:regen};
+        var md=buildMD(list,title.replace(/^导出/,''),genOptions);
+        var mdMeta=Object.assign({count:n,org:opts.org,fmt:'md',dynamic:opts.dynamic,regen:regen},genOptions);
         exportTextNativeOrBlob(md,t,mdMeta,'text/markdown;charset=utf-8','text/markdown;charset=utf-8');
         toast('MD 正在保存',n+' 篇；完成后可直接打开或分享','✓');
       }catch(e){ restoreExButton(); toast('MD 生成失败',e.message||String(e),'!'); }
     }else if(S.fmt==='docx'&&!nativeDocxReady){
       try{
-        var docxBlob=buildDocxBlob(list,title.replace(/^导出/,''));
-        var docxMeta={count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen};
+        var docxBlob=buildDocxBlob(list,title.replace(/^导出/,''),genOptions);
+        var docxMeta=Object.assign({count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen},genOptions);
         finishGeneratedExport(docxBlob,t,docxBlob.size,docxMeta);
         toast('Word 正在保存',n+' 篇；生成的是标准 DOCX 文件','✓');
       }catch(e){
         restoreExButton();
         clog('本地 DOCX 生成失败，尝试 Word 兼容 HTML：'+((e&&e.message)||String(e)));
         try{
-          var wordHtml=buildWordHtml(list,title.replace(/^导出/,''));
+          var wordHtml=buildWordHtml(list,title.replace(/^导出/,''),genOptions);
           var compatName=stripExt(t)+'.doc';
-          var wordMeta={count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen,compat:true};
+          var wordMeta=Object.assign({count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen,compat:true},genOptions);
           exportTextNativeOrBlob(wordHtml,compatName,wordMeta,
             'application/msword;charset=utf-8','application/msword;charset=utf-8');
           toast('已生成 Word 兼容文档','若 WPS 提示格式，请选择“是/继续打开”','✓');
@@ -2855,7 +3017,7 @@ function doExport(ids,fmt,opts){
         $('exGo').textContent='正在写入案例 '+Math.round(done/total*100)+'%';
       },nativeToken).then(function(res){
         activePdfExport=null;
-        var meta={count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen};
+        var meta=Object.assign({count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen},genOptions);
         finishNativeExport(t,res,meta);
         toast('Word 已生成',n+' 篇；已保存到下载目录','✓');
       }).catch(function(err){
@@ -2871,16 +3033,16 @@ function doExport(ids,fmt,opts){
         }
         try{
           clog('改用网页本地 DOCX 生成兜底');
-          var fallbackBlob=buildDocxBlob(list,title.replace(/^导出/,''));
-          var fallbackMeta={count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen,compat:true};
+          var fallbackBlob=buildDocxBlob(list,title.replace(/^导出/,''),genOptions);
+          var fallbackMeta=Object.assign({count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen,compat:true},genOptions);
           finishGeneratedExport(fallbackBlob,t,fallbackBlob.size,fallbackMeta);
           toast('已生成 Word 文件','若系统未自动下载，可在文件面板保存或分享','✓');
         }catch(docxErr){
           clog('本地 DOCX 兜底失败，改用 Word 兼容 HTML：'+((docxErr&&docxErr.message)||String(docxErr)));
           try{
-            var wordHtml=buildWordHtml(list,title.replace(/^导出/,''));
+            var wordHtml=buildWordHtml(list,title.replace(/^导出/,''),genOptions);
             var compatName=stripExt(t)+'.doc';
-            var compatMeta={count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen,compat:true};
+            var compatMeta=Object.assign({count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen,compat:true},genOptions);
             exportTextNativeOrBlob(wordHtml,compatName,compatMeta,
               'application/msword;charset=utf-8','application/msword;charset=utf-8');
             toast('已生成 Word 兼容文档','如 WPS 提示格式，选择“是/继续打开”即可','✓');
@@ -2891,8 +3053,8 @@ function doExport(ids,fmt,opts){
       });
     }else{
       try{
-        var fallbackMd=buildMD(list,title.replace(/^导出/,''));
-        var fallbackMeta={count:n,org:opts.org,fmt:'md',dynamic:opts.dynamic,regen:regen};
+        var fallbackMd=buildMD(list,title.replace(/^导出/,''),genOptions);
+        var fallbackMeta=Object.assign({count:n,org:opts.org,fmt:'md',dynamic:opts.dynamic,regen:regen},genOptions);
         exportTextNativeOrBlob(fallbackMd,t.replace(/\.[^.]+$/,'.md'),fallbackMeta,
           'text/markdown;charset=utf-8','text/markdown;charset=utf-8');
       }catch(e){
@@ -2902,9 +3064,14 @@ function doExport(ids,fmt,opts){
     }
   };
 }
-function exportOne(fmt){
+function exportCurrent(){
   if(!S.cur) return;
-  doExport([S.cur.id],fmt,{title:'指导性案例'});
+  doExport([S.cur.id],S.fmt||'pdf',{
+    title:'指导性案例',
+    filePrefix:'指导性案例',
+    dynamic:true,
+    source:'reader'
+  });
 }
 function exportSelectedCsv(){
   var ids=filtered().filter(function(a){return S.selected.has(a.id);}).map(function(a){return a.id;});
@@ -3208,9 +3375,7 @@ function bind(){
     };
   });
   $('reader').querySelector('[data-act="back"]').onclick=closeReader;
-  $('rdPdf').onclick=function(){ exportOne('pdf'); };
-  $('rdDocx').onclick=function(){ exportOne('docx'); };
-  $('rdMd').onclick=function(){ exportOne('md'); };
+  $('rdExport').onclick=exportCurrent;
   $('rdPrint').onclick=function(){
     if(!filePreview.text){ toast('文件内容未就绪','请重新打开或导出','!'); return; }
     printPreviewText();
