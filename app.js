@@ -546,6 +546,79 @@ function quoteRanges(raw, notes){
   });
   return kept;
 }
+var EMPTY_QUOTE_RE=/“\s*”|‘\s*’|"\s*"/g;
+function emptyQuoteRanges(p){
+  var re=new RegExp(EMPTY_QUOTE_RE.source,'g'), m, out=[];
+  while((m=re.exec(String(p||'')))){
+    out.push({start:m.index,end:m.index+m[0].length,imageIndex:out.length,kind:'image'});
+  }
+  return out;
+}
+function caseImageUrls(a,pi,qi){
+  var map=window.CASE_IMAGE_MAP&&window.CASE_IMAGE_MAP[a.id];
+  var row=map&&map[pi];
+  var item=row&&row[qi];
+  if(!item) return [];
+  return Array.isArray(item)?item:[item];
+}
+function caseImageHtml(a,pi,qi){
+  var urls=caseImageUrls(a,pi,qi).filter(Boolean);
+  if(!urls.length){
+    return '<span class="case-img-ph" title="官方原文此处为图片、商标或图形标识">〔图形标识〕</span>';
+  }
+  return urls.map(function(u){
+    return '<a class="case-img-link" href="'+esc(u)+'" data-case-image="1" title="点击查看原图">'+
+      '<img class="case-img" src="'+esc(u)+'" alt="官方原文中的商标或图形标识" loading="lazy" referrerpolicy="no-referrer">'+
+      '</a>';
+  }).join('');
+}
+function showCaseImage(src){
+  var old=document.getElementById('caseImageLightbox');
+  if(old) old.remove();
+  var box=document.createElement('div');
+  box.id='caseImageLightbox';
+  box.className='img-lightbox';
+  box.innerHTML='<button class="lb-close" type="button" aria-label="关闭">×</button><img src="'+esc(src)+'" alt="商标或图形标识原图">';
+  document.body.appendChild(box);
+  function close(){ box.remove(); document.removeEventListener('keydown',onKey); }
+  function onKey(e){ if(e.key==='Escape') close(); }
+  box.addEventListener('click',function(e){ if(e.target===box||e.target.className==='lb-close') close(); });
+  document.addEventListener('keydown',onKey);
+}
+function caseParagraphHtml(a,pi,p){
+  var last=0, qi=0, html='';
+  String(p||'').replace(EMPTY_QUOTE_RE,function(m,offset){
+    html+=esc(p.slice(last,offset));
+    html+=caseImageHtml(a,pi,qi++);
+    last=offset+m.length;
+    return m;
+  });
+  return html+esc(p.slice(last));
+}
+function caseParagraphText(a,pi,p,mode){
+  var qi=0;
+  return String(p||'').replace(EMPTY_QUOTE_RE,function(m){
+    var urls=caseImageUrls(a,pi,qi++).filter(Boolean);
+    if(mode==='markdown'&&urls.length){
+      return urls.map(function(u,j){
+        return '![商标图样'+qi+(urls.length>1?'-'+(j+1):'')+']('+u+')';
+      }).join('');
+    }
+    if(urls.length) return '【商标图样'+qi+'】';
+    return '【图形标识'+qi+'】';
+  });
+}
+function bindCaseImages(container){
+  if(!container) return;
+  Array.prototype.forEach.call(container.querySelectorAll('img.case-img'),function(img){
+    img.addEventListener('error',function(){
+      var ph=document.createElement('span');
+      ph.className='case-img-ph case-img-error';
+      ph.textContent='图形标识加载失败，可在原文查看';
+      img.parentNode.replaceChild(ph,img);
+    });
+  });
+}
 function renderReaderBody(){
   if(!S.cur) return;
   $('rdBody').classList.remove('markdown-body');
@@ -560,15 +633,27 @@ function renderReaderBody(){
   });
   $('rdBody').innerHTML=(a.paragraphs||[]).map(function(p,i){
     var heading=/^【[^】]+】$/.test(p);
-    var ranges=quoteRanges(p,byPi[i]||[]), cursor=0, html='';
+    var noteRanges=quoteRanges(p,byPi[i]||[]);
+    var imageRanges=emptyQuoteRanges(p).filter(function(im){
+      return !noteRanges.some(function(nr){ return im.start<nr.end&&im.end>nr.start; });
+    });
+    var ranges=noteRanges.concat(imageRanges).sort(function(x,y){
+      return x.start-y.start || y.end-x.end;
+    });
+    var cursor=0, html='';
     ranges.forEach(function(r){
       html+=esc(p.slice(cursor,r.start));
-      html+='<mark class="rd-hl" data-note-id="'+esc(r.id)+'" title="点击编辑批注">'+esc(p.slice(r.start,r.end))+'</mark>';
+      if(r.kind==='image'){
+        html+=caseImageHtml(a,i,r.imageIndex);
+      }else{
+        html+='<mark class="rd-hl" data-note-id="'+esc(r.id)+'" title="点击编辑批注">'+esc(p.slice(r.start,r.end))+'</mark>';
+      }
       cursor=r.end;
     });
     html+=esc(p.slice(cursor));
     return '<p class="rd-p'+(heading?' sec':'')+'" data-pi="'+i+'">'+html+'</p>';
   }).join('');
+  bindCaseImages($('rdBody'));
 }
 function currentSelectionQuote(){
   var sel=window.getSelection();
@@ -1966,8 +2051,9 @@ function buildMD(list,title,opts){
     if(a.source) s+='- 来源：'+a.source+'\n';
     if(a.url) s+='- 原文链接：['+a.url+']('+a.url+')\n';
     s+='\n';
-    (a.paragraphs||[]).forEach(function(p){
-      if(/^【[^】]+】$/.test(p)) s+='\n**'+p+'**\n\n';
+    (a.paragraphs||[]).forEach(function(raw,pi){
+      var p=caseParagraphText(a,pi,raw,'markdown');
+      if(/^【[^】]+】$/.test(raw)) s+='\n**'+p+'**\n\n';
       else s+=p+'\n\n';
     });
     s+='---\n\n';
@@ -1986,6 +2072,9 @@ function buildWordHtml(list,title,opts){
     'p.label{page-break-after:avoid;break-after:avoid}'+
     'p b{font-family:"SimHei","黑体",sans-serif;font-weight:normal}'+
     '.src a{color:#2B579A;text-decoration:underline;word-break:break-all}'+
+    '.case-img-link{display:inline-block;margin:0 2pt;border:1pt solid #ccc;padding:1pt;vertical-align:middle}'+
+    '.case-img{height:22pt;width:auto;max-width:150pt;vertical-align:middle}'+
+    '.case-img-ph{display:inline-block;margin:0 2pt;padding:0 3pt;border:1pt dashed #b42318;color:#8b1a1a;font-size:10.5pt}'+
     '@media print{'+
     'html,body{background:#fff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
     'h1,h2,.meta,.src,p.label{break-inside:avoid-page;page-break-inside:avoid}'+
@@ -2003,15 +2092,15 @@ function buildWordHtml(list,title,opts){
     if(a.source) metaParts.push('来源：'+esc(a.source));
     if(metaParts.length) body+='<p class="meta">'+metaParts.join('　')+'</p>';
     if(a.url) body+='<p class="src">原文链接：<a href="'+esc(a.url)+'">'+esc(a.url)+'</a></p>';
-    (a.paragraphs||[]).forEach(function(p){
-      p=String(p||'').trim();
+    (a.paragraphs||[]).forEach(function(raw,pi){
+      var p=String(raw||'').trim();
       if(!p) return;
       var m=p.match(/^(【[^】]+】)([\s\S]*)$/);
       if(m){
         var labelOnly=!m[2].trim();
-        body+='<p'+(labelOnly?' class="label"':'')+'><b>'+esc(m[1])+'</b>'+(labelOnly?'':esc(m[2].trim()))+'</p>';
+        body+='<p'+(labelOnly?' class="label"':'')+'><b>'+esc(m[1])+'</b>'+(labelOnly?'':caseParagraphHtml(a,pi,m[2].trim()))+'</p>';
       }else{
-        body+='<p>'+esc(p)+'</p>';
+        body+='<p>'+caseParagraphHtml(a,pi,p)+'</p>';
       }
     });
   });
@@ -2142,10 +2231,10 @@ function buildDocxDocumentXml(list,title,opts){
     if(a.url){
       xml+=docxUrlParagraphXml(a.url,urlRid(a.url));
     }
-    (a.paragraphs||[]).forEach(function(p){
-      p=String(p||'').trim();
+    (a.paragraphs||[]).forEach(function(raw,pi){
+      var p=caseParagraphText(a,pi,String(raw||'').trim(),'text');
       if(!p) return;
-      var labelOnly=/^【[^】]+】$/.test(p);
+      var labelOnly=/^【[^】]+】$/.test(String(raw||'').trim());
       xml+=docxParagraphXml(p,null,{
         body:true,
         keepNext:labelOnly,
@@ -2371,12 +2460,12 @@ function extractParagraphField(a,labels){
     if(!m) continue;
     var name=m[1].replace(/\s/g,'');
     if(labels.indexOf(name)<0) continue;
-    if(m[2]&&m[2].trim()) return m[2].trim();
+    if(m[2]&&m[2].trim()) return caseParagraphText(a,i,m[2].trim(),'text');
     var out=[];
     for(var j=i+1;j<ps.length;j++){
       var next=String(ps[j]||'');
       if(/^【[^】]+】/.test(next)) break;
-      if(next.trim()) out.push(next.trim());
+      if(next.trim()) out.push(caseParagraphText(a,j,next.trim(),'text'));
     }
     return out.join('\n');
   }
@@ -2566,12 +2655,13 @@ async function exportPDF(list,title,ok,fail,token){
         y+=lh*0.25;
       }
       var paragraphs=a.paragraphs||[];
-      paragraphs.forEach(function(p,pi){
-        if(/^【[^】]+】$/.test(p)){
+      paragraphs.forEach(function(raw,pi){
+        var p=caseParagraphText(a,pi,raw,'text');
+        if(/^【[^】]+】$/.test(raw)){
           var nextBody='';
           for(var nj=pi+1;nj<paragraphs.length;nj++){
             if(paragraphs[nj]&&paragraphs[nj].trim()&&!/^【[^】]+】$/.test(paragraphs[nj])){
-              nextBody=paragraphs[nj]; break;
+              nextBody=caseParagraphText(a,nj,paragraphs[nj],'text'); break;
             }
           }
           ensureHeadingWithBody(p,nextBody,14);
@@ -3406,6 +3496,12 @@ function bind(){
     openNoteEditor(null,{quote:currentSelectionQuote(),pi:currentSelectionParagraph()});
   };
   $('rdBody').addEventListener('click',function(e){
+    var imgLink=e.target.closest('.case-img-link');
+    if(imgLink){
+      e.preventDefault();
+      showCaseImage(imgLink.href||imgLink.getAttribute('href'));
+      return;
+    }
     var mark=e.target.closest('.rd-hl');
     if(mark) openNoteEditor(mark.dataset.noteId);
   });
