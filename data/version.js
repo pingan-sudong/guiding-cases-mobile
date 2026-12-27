@@ -1,1 +1,1 @@
-window.CASE_VERSION={"build":"92e43ac69d","total":545,"court":279,"jcy":266,"added":0,"changed":0,"date":"2026-12-13","firstBuild":"2026-12-11"};
+window.CASE_VERSION={"build":"b67e055408","total":551,"court":285,"jcy":266,"added":6,"changed":0,"date":"2026-12-27","firstBuild":"2026-12-11"};

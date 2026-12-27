@@ -51,7 +51,7 @@ def build_md():
     L.append('# 指导性案例汇编（最高人民法院 + 最高人民检察院）\n')
     L.append('> **封面**\n')
     L.append(f'> 数据更新：{updated}\n')
-    L.append(f'> 收录：共 {len(meta)} 篇 —— 最高法指导案例 {len(court)} 篇（1–279 号），最高检检例 {len(jcy)} 篇（1–266 号）\n')
+    L.append(f'> 收录：共 {len(meta)} 篇 —— 最高法指导案例 {len(court)} 篇（1–{max(x["no"] for x in court)} 号），最高检检例 {len(jcy)} 篇（1–{max(x["no"] for x in jcy)} 号）\n')
     L.append('> 效力说明：每篇均标注效力状态（有效 / 不再参照）。标注"不再参照"的案例已被最高人民法院通知不再参照适用，引用时请留意。\n')
     L.append('> 来源：最高人民法院官网、最高人民检察院官网（每篇附官方原文链接）\n\n')
     L.append('---\n\n## 目录\n')
@@ -133,7 +133,7 @@ CSS_TEXT = '''
 
 
 def build_pdf():
-    print('  正在排版 PDF（545 篇，可能需 1–3 分钟）…')
+    print(f'  正在排版 PDF（{len(meta)} 篇，可能需 1–3 分钟）…')
     parts = []
     parts.append(f'''<section class="cover">
       <div class="mark">法</div>
@@ -141,8 +141,8 @@ def build_pdf():
       <div class="sub">最高人民法院 · 最高人民检察院</div>
       <div class="stats">
         共收录 {len(meta)} 篇<br>
-        最高人民法院指导性案例 {len(court)} 篇（1–279 号）<br>
-        最高人民检察院检例 {len(jcy)} 篇（1–266 号）<br>
+        最高人民法院指导性案例 {len(court)} 篇（1–{max(x["no"] for x in court)} 号）<br>
+        最高人民检察院检例 {len(jcy)} 篇（1–{max(x["no"] for x in jcy)} 号）<br>
         数据更新：{updated}
       </div>
       <div class="foot">每篇均标注效力状态 · 附官方原文链接</div>

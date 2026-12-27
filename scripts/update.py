@@ -379,6 +379,35 @@ def current_build():
         return ''
 
 
+# APP 内嵌的分发端点（与 app.js 的 UPDATE.base 保持一致）；用于校验数据是否真正送达 APP
+APP_ENDPOINTS = [
+    ('在线版首选', 'https://a7d1a7ffc4bcad809.app.workbuddy.host/data/version.js?sharecode=QCMERYJJSL'),
+    ('jsDelivr回退', 'https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases-mobile@master/data/version.js'),
+    ('GitHub raw回退', 'https://raw.githubusercontent.com/pingan-sudong/guiding-cases-mobile/master/data/version.js'),
+]
+
+
+def check_app_sync(local_build):
+    """校验 APP 分发端点是否已追平本地 build，避免把'数据入库'误报为'APP 已同步'"""
+    print('  · 校验 APP 分发端点…')
+    synced = False
+    for name, url in APP_ENDPOINTS:
+        try:
+            txt = fetch(url, timeout=12)
+            m = re.search(r'"build"\s*:\s*"([^"]+)"', txt)
+            b = m.group(1) if m else '?'
+            ok = bool(b == local_build)
+            if ok:
+                synced = True
+            print(f'    {name}: build={b} {"✓已追平" if ok else "✗落后于本地"}')
+        except Exception as e:
+            print(f'    {name}: 不可达（{e}）')
+    if not synced:
+        print('  [APP同步未生效] 上述端点均未追平本地 build，APP 不会提示更新；'
+              '需统一分发地址或重装 APP。')
+    return synced
+
+
 def main():
     print('=' * 50)
     print('指导性案例库 · 数据更新')
@@ -431,6 +460,7 @@ def main():
     new_build = current_build()
     new_total = existing_count()
     changed = (new_build != prev_build)
+    check_app_sync(new_build)
     print('=' * 50)
     print(f'更新完成：{prev_total} → {new_total} 篇' + ('（数据有变化）' if changed else '（数据无变化）'))
     # 供定时任务解析的结构化结果
