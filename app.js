@@ -437,10 +437,12 @@ function filtered(){
   });
 }
 function renderList(){
+  var q=($('search').value||'').trim().toLowerCase();
   var arr=filtered(), total=arr.length, pages=Math.max(1,Math.ceil(total/S.pageSize));
   if(S.page>pages) S.page=pages;
   var start=(S.page-1)*S.pageSize, items=arr.slice(start,start+S.pageSize);
   $('count').textContent=total;
+  var hasActiveFilter=!!q||S.org!=='all'||S.cause!=='all';
   $('list').innerHTML=items.length?items.map(function(a){
     var sel=S.selected.has(a.id);
     return '<div class="qa'+(sel?' sel':'')+'" data-id="'+esc(a.id)+'">'+
@@ -454,7 +456,15 @@ function renderList(){
       '</div>'+
       '<button class="pick" data-pick="'+esc(a.id)+'"><span class="circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></span></button>'+
     '</div>';
-  }).join(''):'<div class="empty"><div class="ico">📖</div><p>暂无匹配的指导性案例</p><p>可到「更新」页直连官网检查新批次</p></div>';
+  }).join(''):'<div class="empty"><div class="ico">📖</div><p>暂无匹配的指导性案例</p><p>'+(hasActiveFilter?'当前搜索词或分类筛选没有结果，可清除条件后重试。':'可到「更新」页直连官网检查新批次')+'</p>'+
+    (hasActiveFilter?'<button class="lnk" id="clearEmptyFilter" style="margin-top:10px;font-size:13px">清除搜索和筛选条件</button>':'')+'</div>';
+  var clearBtn=$('clearEmptyFilter');
+  if(clearBtn) clearBtn.onclick=function(){
+    var search=$('search');
+    if(search) search.value='';
+    S.org='all'; S.cause='all'; S.page=1; S.selected.clear();
+    renderFilters(); renderList(); renderPager(); renderSelbar();
+  };
   Array.prototype.forEach.call($('list').querySelectorAll('[data-pick]'),function(b){
     b.onclick=function(e){ e.stopPropagation(); togglePick(b.dataset.pick); };
   });
@@ -1848,7 +1858,8 @@ function printHtmlDocument(title,htmlBody){
   var url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   var iframe=document.createElement('iframe');
   iframe.setAttribute('aria-hidden','true');
-  iframe.style.cssText='position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:0;opacity:0;pointer-events:none';
+  /* 不能用 opacity:0：打印时 iframe 会整体透明，表现为打印预览空白。离屏即可。 */
+  iframe.style.cssText='position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:0;background:#fff;visibility:visible;pointer-events:none';
   document.body.appendChild(iframe);
   var cleaned=false;
   function cleanup(){
@@ -2211,7 +2222,8 @@ function printExportPdf(list,fileName,title,meta){
   clog('PDF 排版页已生成（'+list.length+' 篇），准备调用系统打印；如未弹出，请在打印目标中选择“另存为 PDF”');
   var iframe=document.createElement('iframe');
   iframe.setAttribute('aria-hidden','true');
-  iframe.style.cssText='position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:0;opacity:0;pointer-events:none';
+  /* 不能用 opacity:0：打印时 iframe 会整体透明，表现为打印预览空白。离屏即可。 */
+  iframe.style.cssText='position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:0;background:#fff;visibility:visible;pointer-events:none';
   document.body.appendChild(iframe);
   var printed=false, removed=false;
   function cleanup(){
