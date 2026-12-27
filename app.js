@@ -897,7 +897,7 @@ function downloadFavoritesMarkdown(){
 function clearAllFavorites(){
   if(!S.favs.length){ toast('当前没有收藏记录','','✓'); return; }
   openModal('<h3>清空全部收藏？</h3>'+
-    '<p class="sub">将删除本机收藏列表中的 '+S.favs.length+' 条记录。已经导出的 CSV、Markdown 文件不会被删除；如需删除文件，请到“下载”页操作。</p>'+
+    '<p class="sub">将删除本机收藏列表中的 '+S.favs.length+' 条记录。已经导出的 Markdown、Word、PDF 文件不会被删除；如需删除文件，请到“下载”页操作。</p>'+
     '<div class="m-actions"><button class="ghost" id="favClearCancel">取消</button>'+
     '<button class="go" id="favClearOk" style="background:#b42318">清空收藏</button></div>');
   $('favClearCancel').onclick=closeModal;
@@ -1674,7 +1674,7 @@ function renderNativeFiles(){
     if(!$('nativeFileList')) return;
     if(!files.length){
       S.nativeFilePage=1;
-      box.innerHTML='<div class="dl-note">下载目录中暂未发现本应用保存的文件。通过本页下载或导出的 CSV、MD、PDF、JSON 会显示在这里。</div>';
+      box.innerHTML='<div class="dl-note">下载目录中暂未发现本应用保存的文件。通过本页下载或导出的 Markdown、Word、PDF、JSON 等文件会显示在这里。</div>';
       return;
     }
     var pageSize=10;
@@ -1767,8 +1767,7 @@ function renderDownloads(){
     '</div>'+
     '<button type="button" class="eb-primary" id="dlGenerate">生成并下载</button>'+
     '<div class="eb-foot">'+
-      '<button type="button" class="csv-btn" id="dlCsvList">导出当前筛选清单 CSV</button>'+
-      '<p class="eb-note">长文自动分批，PDF 失败可转 Word；CSV 只导出清单字段，不包含案例正文。</p>'+
+      '<p class="eb-note">长文自动分批，PDF 失败可转 Word。</p>'+
     '</div>'+
   '</div>';
   var volAll=main.filter(function(e){return e.name==='全部指导性案例.pdf';})[0];
@@ -1954,8 +1953,6 @@ function renderDownloads(){
       }
     };
   }
-  var csvListBtn=$('dlCsvList');
-  if(csvListBtn) csvListBtn.onclick=exportFilteredCsv;
   Array.prototype.forEach.call($('dlList').querySelectorAll('[data-dl]'),function(b){
     b.onclick=function(){
       var name=b.dataset.dl;
@@ -2649,9 +2646,6 @@ function printExportPdf(list,fileName,title,meta){
   setTimeout(printFrame,2500);
   setTimeout(cleanup,240000);
 }
-function csvCell(v){
-  return '"'+String(v==null?'':v).replace(/"/g,'""')+'"';
-}
 function extractParagraphField(a,labels){
   var ps=a.paragraphs||[];
   for(var i=0;i<ps.length;i++){
@@ -2670,25 +2664,6 @@ function extractParagraphField(a,labels){
     return out.join('\n');
   }
   return '';
-}
-function buildCSV(list){
-  var headers=[
-    '序号','机构','指导性案例编号','标题','分类/案由','发布日期','效力状态','字数','来源',
-    '原文链接','裁判要点','关键词','相关法条','收藏状态','批注数量','阅读进度'
-  ];
-  var rows=[headers.map(csvCell).join(',')];
-  list.forEach(function(a,i){
-    var holding=a.summary||extractParagraphField(a,['裁判要点']);
-    var keywords=extractParagraphField(a,['关键词']);
-    var laws=extractParagraphField(a,['相关法条']);
-    var progress=S.progress[a.id];
-    rows.push([
-      i+1,a.org||'',a.label||'',a.title||'',a.cause||'',a.date||'',a.status||'',
-      a.word_count||'',a.source||'',a.url||'',holding,keywords,laws,
-      isFav(a.id)?'是':'否',noteCountFor(a.id),progress?progress.percent+'%':''
-    ].map(csvCell).join(','));
-  });
-  return '\uFEFF'+rows.join('\r\n');
 }
 /* PDF 组件按需加载：只加载 jsPDF；中文使用浏览器/安卓系统字体渲染成高清页面，
    不再下载数 MB 的自定义字库。 */
@@ -3117,44 +3092,9 @@ async function exportTextNativeOrBlob(content,name,meta,mime,blobType){
     }
   }
 }
-function exportCsvByIds(ids,title,filePrefix){
-  var requested=(ids||[]).filter(Boolean);
-  if(!requested.length){
-    toast('没有可导出的案例清单','请先勾选案例或调整筛选条件','!');
-    return;
-  }
-  var byId={};
-  S.articles.forEach(function(a){ byId[a.id]=a; });
-  var missing=requested.filter(function(id){ return !byId[id]; });
-  if(missing.length){
-    toast('有 '+missing.length+' 篇不在当前数据中','请先同步数据或重新选择案例；不会静默少导。','!');
-    return;
-  }
-  var list=requested.map(function(id){ return byId[id]; });
-  var stamp=nowStr().replace(/[- :]/g,'');
-  var name=ensureFileExt(sanitizeFileName(filePrefix||'指导性案例清单'+'_'+stamp+'_'+list.length+'条'),'csv');
-  var csv=buildCSV(list);
-  var blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
-  finishGeneratedExport(blob,name,blob.size,{
-    fmt:'csv',
-    count:list.length,
-    dynamic:true,
-    source:'csv',
-    title:title||('导出案例清单 '+list.length+' 条'),
-    regen:{
-      ids:list.map(function(a){return a.id;}),
-      fmt:'csv',
-      title:title||('导出案例清单 '+list.length+' 条'),
-      filePrefix:filePrefix||'指导性案例清单'
-    }
-  });
-}
 function doExport(ids,fmt,opts){
   opts=opts||{};
-  if(fmt==='csv'){
-    exportCsvByIds(ids||Array.from(S.selected),opts.title,opts.filePrefix);
-    return;
-  }
+  if(fmt==='csv') fmt='md';
   fmt=fmt||S.fmt||(GCFile.isNative?'docx':'pdf');
   S.exportIds=ids||Array.from(S.selected); S.fmt=fmt; S.exportOpts=opts;
   if(!S.exportIds.length){ toast('请先勾选案例','或在阅读页点「导出本条」','!'); return; }
@@ -3470,21 +3410,6 @@ function exportCurrent(){
     dynamic:true,
     source:'reader'
   });
-}
-function exportSelectedCsv(){
-  var ids=filtered().filter(function(a){return S.selected.has(a.id);}).map(function(a){return a.id;});
-  if(!ids.length){ toast('请先勾选案例','或使用“清单CSV”导出当前筛选结果','!'); return; }
-  exportCsvByIds(ids,'导出已选案例清单 '+ids.length+' 条','指导性案例已选清单');
-}
-function exportFilteredCsv(){
-  var arr=filtered(), ids=arr.map(function(a){return a.id;});
-  if(!ids.length){ toast('当前没有可导出的案例','请调整搜索或筛选条件','!'); return; }
-  exportCsvByIds(ids,'导出当前筛选清单 '+ids.length+' 条','指导性案例筛选清单');
-}
-function exportFavoritesCsv(){
-  var ids=S.favs.map(function(x){return x.id;}).filter(function(id){return caseById(id);});
-  if(!ids.length){ toast('还没有收藏案例','先在阅读页收藏后再导出清单','!'); return; }
-  exportCsvByIds(ids,'导出收藏案例清单 '+ids.length+' 条','指导性案例收藏清单');
 }
 
 /* ---------- 动态案例通道：启动直连官网数据源，合并本地缓存 ---------- */
@@ -3802,14 +3727,11 @@ function bind(){
     if(mark) openNoteEditor(mark.dataset.noteId);
   });
   $('reader').addEventListener('scroll',scheduleReaderProgress,{passive:true});
-  $('exportCsvBtn').onclick=exportFilteredCsv;
-  $('selCsv').onclick=exportSelectedCsv;
   $('selClear').onclick=function(){ S.selected.clear(); renderList(); renderSelbar(); };
   $('selPdf').onclick=function(){ doExport(null,'pdf'); };
   $('selDocx').onclick=function(){ doExport(null,'docx'); };
   $('selMd').onclick=function(){ doExport(null,'md'); };
   $('exportNotesBtn').onclick=downloadNotesMarkdown;
-  $('exportFavCsvBtn').onclick=exportFavoritesCsv;
   var exportFavMdBtn=$('exportFavMdBtn');
   if(exportFavMdBtn) exportFavMdBtn.onclick=downloadFavoritesMarkdown;
   var clearFavBtn=$('clearFavBtn');
