@@ -233,6 +233,25 @@ function downloadBlob(blob,name){
   a.href=url; a.download=name; document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(function(){ URL.revokeObjectURL(url); },15000);
 }
+function fileExt(name){
+  var m=/\.([a-z0-9]{1,8})$/i.exec(String(name||''));
+  return m?m[1].toLowerCase():'';
+}
+function stripExt(name){
+  return String(name||'').replace(/\.[a-z0-9]{1,8}$/i,'');
+}
+function sanitizeFileName(name,fallback){
+  var v=String(name||'').trim()
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')
+    .replace(/\s+/g,' ')
+    .replace(/^\.+$/,'_');
+  return v||fallback||'指导性案例';
+}
+function ensureFileExt(name,ext){
+  ext=String(ext||'').replace(/^\./,'').toLowerCase();
+  if(ext&&!/\.[a-z0-9]{1,8}$/i.test(name)) return name+'.'+ext;
+  return name;
+}
 function canShareFiles(blob){
   try{
     if(!navigator.canShare||!navigator.share) return false;
@@ -257,46 +276,55 @@ function openBlobUrl(url,name){
 }
 function showBlobActions(name,blob,opts){
   opts=opts||{};
-  var isPdf=/\.pdf$/i.test(name), isMd=/\.md$/i.test(name);
+  var ext=fileExt(name), isPdf=ext==='pdf', isMd=ext==='md';
   var shareOk=canShareFiles(blob);
   var primary=opts.preview?'在线预览 / 打开':(shareOk?'打开 / 分享':'打开文件');
   openModal(
     '<div class="m-ic">'+(isPdf?'PDF':isMd?'MD':'FILE')+'</div>'+
-    '<h3>'+esc(name)+'</h3>'+
-    '<p class="sub">文件已准备好。手机浏览器通常不能直接访问系统“下载”目录；可点下方按钮交给 WPS、PDF 阅读器或文件管理打开，也可重新保存。</p>'+
-    '<div class="m-actions">'+
-      '<button class="ghost" id="faSave">重新保存</button>'+
+    '<h3>保存或打开文件</h3>'+
+    '<p class="sub">生成完成。可先修改文件名，再保存、分享或交给 WPS / PDF 阅读器打开。</p>'+
+    '<input id="faName" class="dl-name-input" value="'+esc(name)+'" aria-label="文件名">'+
+    '<div class="dl-note">手机浏览器不能直接改写系统下载目录中的旧文件；若修改名称后保存，会生成一份新文件名的副本，原文件可在文件管理中手动删除。</div>'+
+    '<div class="m-actions" style="margin-top:12px">'+
+      '<button class="ghost" id="faSave">保存 / 改名保存</button>'+
       '<button class="go" id="faOpen">'+esc(primary)+'</button>'+
     '</div>'
   );
-  $('faSave').onclick=function(){ downloadBlob(blob,name); };
+  function chosenName(){
+    var v=sanitizeFileName($('faName').value,name);
+    return ensureFileExt(v,ext);
+  }
+  $('faName').focus();
+  $('faName').setSelectionRange($('faName').value.length,$('faName').value.length);
+  $('faSave').onclick=function(){
+    var nn=chosenName();
+    downloadBlob(blob,nn);
+    if(nn!==name) dlRename(name,nn);
+    closeModal();
+    toast(nn===name?'已开始保存':'已按新名称保存',nn,'✓');
+  };
   $('faOpen').onclick=function(){
+    var nn=chosenName();
     if(shareOk){
-      shareBlob(blob,name).catch(function(e){
+      shareBlob(blob,nn).catch(function(e){
         if(e&&e.name==='AbortError') return;
         var url=liveUrls[name]||URL.createObjectURL(blob);
-        openBlobUrl(url,name);
+        openBlobUrl(url,nn);
       });
     }else if(isMd){
       blob.text().then(function(text){
         closeModal();
-        $('rdTitle').textContent=name; $('rdMeta').style.display='none';
+        $('rdTitle').textContent=nn; $('rdMeta').style.display='none';
         $('rdBody').textContent=text.replace(/\n{3,}/g,'\n\n');
         applyTheme(); $('reader').classList.add('show');
-      }).catch(function(){ openBlobUrl(liveUrls[name],name); });
+      }).catch(function(){ openBlobUrl(liveUrls[name],nn); });
     }else{
-      openBlobUrl(liveUrls[name]||URL.createObjectURL(blob),name);
+      openBlobUrl(liveUrls[name]||URL.createObjectURL(blob),nn);
     }
   };
 }
 async function shareOrDownload(blob,name){
-  try{
-    var shared=await shareBlob(blob,name);
-    if(shared) return;
-  }catch(e){
-    if(e&&e.name==='AbortError') return;
-  }
-  downloadBlob(blob,name);
+  /* 不自动下载旧文件名：先让用户确认/修改名称，再保存或分享，避免改名后产生重复旧文件。 */
   showBlobActions(name,blob);
 }
 function downloadStatic(fn,size,opts){
@@ -432,7 +460,7 @@ function renderDownloads(){
         '<div class="dl-info"><div class="n">'+disp+'</div>'+
         '<div class="p">'+(x.size?fmtSize(x.size)+' · ':'')+'下载于 '+esc(x.ts||'')+(x.src?' · '+esc(x.src):'')+'</div>'+
         '<div class="s">'+esc(x.where||'手机「下载」文件夹')+'</div></div>'+
-        '<button class="dl-open ghost" data-rn="'+esc(x.name)+'">改名</button>'+
+        '<button class="dl-open ghost" data-rn="'+esc(x.name)+'">'+(live?'改名另存':'改名')+'</button>'+
         (x.regen?'<button class="dl-open" data-regen="'+i+'">重生成</button>':'')+
         (!x.regen?'<button class="dl-open" data-open-hist="'+esc(x.name)+'">打开</button>':'')+
         (live?'<button class="dl-open ghost" data-live="'+esc(x.name)+'">分享</button>':'')+
@@ -477,20 +505,35 @@ function renderDownloads(){
   });
   Array.prototype.forEach.call($('dlList').querySelectorAll('[data-rn]'),function(b){
     b.onclick=function(){
-      var name=b.dataset.rn, cur=dlAlias(name);
-      openModal('<h3>重命名下载记录</h3><p class="sub">改一个看得懂的备注名；「再下/重生成」时会用新名字保存到手机</p>'+
-        '<input id="rnInput" style="width:100%;box-sizing:border-box;border:1px solid var(--line-2);border-radius:10px;padding:11px 12px;font-size:14px;background:var(--card);color:var(--ink)" value="'+esc(cur)+'" placeholder="例如：最高法-285篇-全文PDF">'+
-        '<div class="dl-note">说明：手机里已下载的旧文件无法由网页直接改名；重命名后点“再下/重生成”，会以新名字保存一份。</div>'+
-        '<div class="m-actions"><button class="ghost" id="rnCancel">取消</button><button class="go" id="rnOk">保存</button></div>');
+      var name=b.dataset.rn;
+      var x=dlHist().filter(function(y){return y.name===name;})[0]||{};
+      var cur=dlAlias(name)||name;
+      var liveBlob=liveBlobs[name];
+      var ext=fileExt(name)||fileExt(cur);
+      var title=liveBlob?'改名并保存':'修改下载名称';
+      var desc=liveBlob
+        ? '当前页面仍保留文件内容。保存为新名称时无需重新生成或联网下载，会直接生成一份新文件名副本。'
+        : '当前页面已释放原文件内容，网页不能直接改写系统下载目录中的旧文件。可先修改记录名称；若要保存新文件名，需要重新生成或下载。';
+      openModal('<h3>'+esc(title)+'</h3><p class="sub">'+esc(desc)+'</p>'+
+        '<input id="rnInput" class="dl-name-input" value="'+esc(cur)+'" placeholder="例如：最高法-285篇-全文PDF">'+
+        '<div class="dl-note">'+(liveBlob?'若系统已保存旧文件，浏览器通常不能覆盖它；新名称文件会另存一份，旧文件可在文件管理中删除。':'若手机支持文件管理，也可以直接在“下载/Download”目录长按旧文件重命名。')+'</div>'+
+        '<div class="m-actions"><button class="ghost" id="rnCancel">取消</button><button class="go" id="rnOk">'+(liveBlob?'改名并保存':'保存名称')+'</button></div>');
       var inp=$('rnInput');
       inp.focus(); inp.setSelectionRange(inp.value.length,inp.value.length);
       $('rnCancel').onclick=closeModal;
       $('rnOk').onclick=function(){
-        var v=inp.value.trim();
-        if(!v){ toast('请输入名称','','!'); return; }
-        dlRename(name,v);
-        closeModal();
-        toast('已重命名','再下时将保存为「'+v+'」','✓');
+        var v=sanitizeFileName(inp.value,cur);
+        v=ensureFileExt(v,ext);
+        if(liveBlob){
+          downloadBlob(liveBlob,v);
+          dlRename(name,v);
+          closeModal();
+          toast('已按新名称保存','未重新生成或下载；新文件为「'+v+'」','✓');
+        }else{
+          dlRename(name,v);
+          closeModal();
+          toast('名称已更新','下次重新生成或下载时将使用「'+v+'」','✓');
+        }
       };
     };
   });
@@ -696,6 +739,10 @@ function doExport(ids,fmt,opts){
     ? '<div class="env-tip ok">✓ 当前环境支持生成文件，并可直接分享/打开</div>'
     : '<div class="env-tip warn">当前为微信/内置浏览器；若系统拦截下载，请用系统浏览器打开，或在生成后点“打开/分享”</div>';
   var largeWarn=n>=100?'<div class="env-tip warn">本次为长篇导出：PDF 需逐篇排版，可能持续数十秒；若手机内存不足，可先导出 MD，或按机关/筛选结果分批导出。</div>':'';
+  var stamp=nowStr().replace(/[- :]/g,'');
+  var defaultBase=(opts.filePrefix||'指导性案例库')+'_'+stamp+'_'+n+'篇';
+  var nameBase=sanitizeFileName(opts.nameBase||defaultBase,defaultBase);
+  var initialName=ensureFileExt(nameBase,S.fmt);
   var picks=list.slice(0,12).map(function(a,i){
     return '<div class="pick-row"><span class="pr-n">'+(i+1)+'</span><span>'+esc(a.label+' '+a.title)+'</span></div>';
   }).join('');
@@ -703,21 +750,29 @@ function doExport(ids,fmt,opts){
     env+largeWarn+
     '<div class="fmt-opts"><div class="fmt-opt pdf'+(S.fmt==='pdf'?' sel':'')+'" data-fmt="pdf"><div class="fi">PDF</div><div class="ft">A4 公文版式</div></div>'+
     '<div class="fmt-opt md'+(S.fmt==='md'?' sel':'')+'" data-fmt="md"><div class="fi">MD</div><div class="ft">纯文本</div></div></div>'+
+    '<label class="dl-name-label" for="exName">保存文件名</label>'+
+    '<input id="exName" class="dl-name-input" value="'+esc(initialName)+'" placeholder="例如：最高法_285篇_全文">'+
     '<div class="pick-list">'+picks+(n>12?'<div class="pick-row">… 其余 '+(n-12)+' 篇</div>':'')+'</div>'+
     '<div class="m-actions"><button class="ghost" id="exCancel">取消</button><button class="go" id="exGo">开始生成 '+S.fmt.toUpperCase()+'</button></div>');
+  var nameInput=$('exName');
+  if(nameInput){ nameInput.focus(); nameInput.setSelectionRange(nameInput.value.length,nameInput.value.length); }
   Array.prototype.forEach.call($('modalBody').querySelectorAll('[data-fmt]'),function(b){
-    b.onclick=function(){ S.fmt=b.dataset.fmt; doExport(S.exportIds,S.fmt,S.exportOpts); };
+    b.onclick=function(){
+      if(nameInput&&nameInput.value.trim()) S.exportOpts.nameBase=stripExt(nameInput.value);
+      S.fmt=b.dataset.fmt;
+      doExport(S.exportIds,S.fmt,S.exportOpts);
+    };
   });
   $('exCancel').onclick=closeModal;
   $('exGo').onclick=function(){
-    var stamp=nowStr().replace(/[- :]/g,'');
-    var t=(opts.filePrefix||'指导性案例库')+'_'+stamp+'_'+n+'篇';
+    var rawName=$('exName')? $('exName').value:nameBase;
+    var t=ensureFileExt(sanitizeFileName(rawName,nameBase),S.fmt);
     var regen=opts.regen||{ids:S.exportIds,fmt:S.fmt,title:title};
     if(S.fmt==='md'){
       try{
         var md=buildMD(list,title.replace(/^导出/,''));
         var blob=new Blob([md],{type:'text/markdown;charset=utf-8'});
-        finishGeneratedExport(blob,t+'.md',blob.size,{
+        finishGeneratedExport(blob,t,blob.size,{
           count:n,org:opts.org,fmt:'md',dynamic:opts.dynamic,regen:regen
         });
         toast('MD 已生成',n+' 篇；可直接分享、保存或导入笔记','✓');
@@ -732,14 +787,14 @@ function doExport(ids,fmt,opts){
               count:n,org:opts.org,fmt:'pdf',dynamic:opts.dynamic,regen:regen
             });
           }else{
-            doc.save(t+'.pdf');
-            dlRecord(t+'.pdf',0,'本机动态导出',regen,null,{org:opts.org||'',fmt:'pdf'});
+            doc.save(t);
+            dlRecord(t,0,'本机动态导出',regen,null,{org:opts.org||'',fmt:'pdf'});
             closeModal();
           }
           clog('按需加载 PDF 组件并导出：'+t+'.pdf（'+n+' 篇 · A4 公文版式）');
           toast('PDF 已生成',n+' 篇；如未自动打开，请点“打开/分享”','✓');
         }catch(e){
-          try{ doc.save(t+'.pdf'); }catch(_){}
+          try{ doc.save(t); }catch(_){}
           $('exGo').disabled=false; $('exGo').textContent='重试生成 PDF';
           toast('PDF 预览失败','文件可能已下载，或改用 MD 导出','!');
         }
