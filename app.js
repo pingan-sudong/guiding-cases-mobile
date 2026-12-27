@@ -46,34 +46,81 @@ var GCFile = (function(){
     // GCFile 是本文件的 Promise 封装；真实安卓桥只使用 GCNative/GCAndroid。
     return window.GCNative || window.GCAndroid || window.AndroidDownload || null;
   }
+  function bridgeLog(message){
+    try { if (typeof clog === 'function') clog('[原生桥] ' + message); } catch (e) {}
+  }
+  function argSummary(args){
+    var name = '', chars = 0;
+    for (var i = 0; i < (args || []).length; i++) {
+      var v = args[i];
+      if (typeof v === 'string') {
+        if (!name && /\.(md|docx?|csv|pdf|txt|json)$/i.test(v)) name = v.split('/').pop();
+        chars += v.length;
+      } else if (v && typeof v === 'object') {
+        try { chars += JSON.stringify(v).length; } catch (e) {}
+      }
+    }
+    return (name ? name + '，' : '') + '约' + chars + '字符';
+  }
   function hasMethod(names){
     var b=native(); if(!b) return null;
+    if(typeof names==='string') names=[names];
     for(var i=0;i<names.length;i++){ if(typeof b[names[i]]==='function') return names[i]; }
     return null;
   }
-  function invoke(method, args, timeout, forcedId){
+  function waitForNative(method,timeout){
+    return new Promise(function(resolve){
+      var started=Date.now(), max=timeout==null?3000:timeout;
+      (function check(){
+        var b=native();
+        if(b&&(!method||typeof b[method]==='function')) return resolve(b);
+        if(Date.now()-started>=max) return resolve(null);
+        setTimeout(check,50);
+      })();
+    });
+  }
+  async function invoke(method, args, timeout, forcedId){
+    var b=await waitForNative(method, timeout===0?3000:Math.min(timeout||30000,3000));
+    var summary=argSummary(args);
     return new Promise(function(resolve,reject){
-      var b=native();
-      if(!b || typeof b[method]!=='function'){ reject(new Error('当前安卓版本不支持该文件操作：'+method)); return; }
+      if(!b || typeof b[method]!=='function'){
+        bridgeLog('缺少方法 '+method+'（'+summary+'），桥对象='+(native()?'已注入':'未注入'));
+        reject(new Error('当前安卓版本不支持该文件操作：'+method));
+        return;
+      }
       var id=forcedId||('gcfile_'+(++seq)+'_'+Date.now().toString(36));
+      bridgeLog('调用 '+method+'（'+summary+'，回调ID='+id+'）');
+      var settled=false;
+      function done(ok, valueOrError){
+        if(settled) return;
+        settled=true;
+        clearTimeout(timer);
+        delete callbacks[id];
+        if(ok){
+          bridgeLog('成功 '+method+'（'+summary+'）');
+          resolve(valueOrError);
+        }else{
+          var err=valueOrError instanceof Error ? valueOrError : new Error(String(valueOrError));
+          bridgeLog('失败 '+method+'：'+err.message);
+          reject(err);
+        }
+      }
       var timer=timeout===0?null:setTimeout(function(){
-        delete callbacks[id]; reject(new Error('操作超时，请检查文件权限或存储空间'));
+        done(false,new Error('操作超时，请检查文件权限或存储空间'));
       }, timeout||30000);
-      callbacks[id]={resolve:resolve,reject:reject,timer:timer};
+      callbacks[id]={resolve:function(v){done(true,normalize(v));},reject:function(e){done(false,e);},timer:timer};
       var fn=b[method], arity=fn.length;
       try{
         if(arity>=(args.length+1)){
           fn.apply(b, args.concat([id]));
         }else{
           var ret=fn.apply(b,args);
-          clearTimeout(timer); delete callbacks[id];
           if(ret && typeof ret.then==='function'){
-            ret.then(function(v){ resolve(normalize(v)); },function(e){ reject(e instanceof Error?e:new Error(String(e))); });
-          }else resolve(normalize(ret));
+            ret.then(function(v){ done(true,v); },function(e){ done(false,e); });
+          }else done(true,ret);
         }
       }catch(e){
-        clearTimeout(timer); delete callbacks[id];
-        reject(e instanceof Error?e:new Error(String(e)));
+        done(false,e instanceof Error?e:new Error(String(e)));
       }
     });
   }
@@ -216,7 +263,10 @@ var GCFile = (function(){
       hasMethod(['deleteFile','deleteDownloadFile']) || hasMethod(['openFile','openDownload'])));
   }
   return {
-    supported:supported(), hasMethod:hasMethod, isNative:!!native(), mimeFor:mimeOf, isText:isTextMime,
+    get supported(){ return supported(); },
+    get isNative(){ return !!native(); },
+    ready:waitForNative,
+    hasMethod:hasMethod, mimeFor:mimeOf, isText:isTextMime,
     saveText:saveText, saveBlob:saveBlob, saveUrl:saveUrl, cancelDownload:cancelDownload,
     open:open, readText:readText, share:share, generatePdf:generatePdf,
     generateDocx:generateDocx, generateDocxFromCache:generateDocxFromCache,
@@ -251,7 +301,7 @@ var S = {
   causes:META.causes||{}, log:META.log||[],
   tab:'all', org:'all', cause:'all', sort:'latest', page:1, pageSize:10,
   selected:new Set(), cur:null, rfs:LS.get('gc_rfs',16), theme:LS.get('gc_theme','light'), busy:false,
-  fmt:'pdf', exportIds:[], notified:false,
+  fmt:'docx', exportIds:[], notified:false,
   favs:LS.get(FAV_KEY,[])||[], notes:LS.get(NOTE_KEY,[])||[], progress:LS.get(PROGRESS_KEY,{})||{},
   exportSource:LS.get(EXPORT_SOURCE_KEY,'dynamic')==='static'?'static':'dynamic'
 };
@@ -1417,10 +1467,8 @@ function renderDynamicExport(){
         '<div class="dl-info"><div class="n">'+esc(o.short)+' · '+n+' 篇</div>'+
         '<div class="p">'+esc(o.desc)+'</div></div>'+
         '<div class="dl-actions">'+
-          '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="csv">CSV</button>'+
           '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="docx">WORD</button>'+
           '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="md">MD</button>'+
-          '<button class="dl-open" data-dyn-org="'+esc(o.key)+'" data-fmt="pdf">PDF</button>'+
         '</div></div>';
     }).join('')+'</div>';
 }
@@ -2029,18 +2077,23 @@ async function exportTextNativeOrBlob(content,name,meta,mime,blobType){
     throw new Error('原生保存未返回文件信息');
   }catch(err){
     resetButton();
+    clog('文本导出未走通原生保存：'+((err&&err.message)||String(err)));
     try{
       var blob=new Blob([content],{type:blobType});
       finishGeneratedExport(blob,name,blob.size,meta);
       toast('已改用网页下载',(err&&err.message)?err.message:'原生保存失败','!');
     }catch(blobErr){
+      clog('网页降级导出也失败：'+((blobErr&&blobErr.message)||String(blobErr)));
       toast('文件保存失败',(blobErr&&blobErr.message)||String(blobErr),'!');
     }
   }
 }
 function doExport(ids,fmt,opts){
   opts=opts||{};
-  S.exportIds=ids||Array.from(S.selected); S.fmt=fmt||'pdf'; S.exportOpts=opts;
+  fmt=fmt||S.fmt||'docx';
+  // 安卓端暂时只保留 Word 与 Markdown；PDF/CSV 入口已下线，旧调用统一转为 Word。
+  if(fmt==='pdf'||fmt==='csv') fmt='docx';
+  S.exportIds=ids||Array.from(S.selected); S.fmt=fmt; S.exportOpts=opts;
   if(!S.exportIds.length){ toast('请先勾选案例','或在阅读页点「导出本条」','!'); return; }
   var list=S.exportIds.map(function(id){ return S.articles.filter(function(x){return x.id===id;})[0]; }).filter(Boolean);
   if(!list.length){ toast('没有可导出的案例','','!'); return; }
@@ -2077,12 +2130,13 @@ function doExport(ids,fmt,opts){
     return;
   }
   var title=opts.title||(all?'导出全部 '+n+' 篇案例':'导出已选 '+n+' 篇案例');
-  var env=nativePdfReady
-    ? '<div class="env-tip ok">✓ 安卓原生导出：使用系统排版和下载目录，不加载网页 PDF 字体库；生成后可直接打开、分享。</div>'
+  var nativeDocxReady=GCFile.hasMethod('generateDocx')||GCFile.hasMethod('generateDocxFromCache');
+  var env=nativeDocxReady
+    ? '<div class="env-tip ok">✓ 安卓 Word 导出：生成后直接保存到下载目录；若系统 Word 生成失败，会自动尝试兼容的 .doc 文档。</div>'
     : (canRealDownload()
       ? '<div class="env-tip ok">✓ 当前环境支持生成文件，并可直接分享/打开</div>'
       : '<div class="env-tip warn">当前为微信/内置浏览器；若系统拦截下载，请用系统浏览器打开，或在生成后点“打开/分享”</div>');
-  var largeWarn=(!nativePdfReady&&n>=100)?'<div class="env-tip warn">本次为长篇导出：PDF 需逐篇排版，可能持续数十秒；若手机内存不足，可先导出 MD，或按机关/筛选结果分批导出。</div>':'';
+  var largeWarn=(!nativeDocxReady&&n>=100)?'<div class="env-tip warn">本次为长篇导出：Word 生成可能持续数十秒；若手机内存不足，可先导出 MD，或按机关/筛选结果分批导出。</div>':'';
   var stamp=nowStr().replace(/[- :]/g,'');
   var defaultBase=(opts.filePrefix||'指导性案例库')+'_'+stamp+'_'+n+'篇';
   var nameBase=sanitizeFileName(opts.nameBase||defaultBase,defaultBase);
@@ -2092,10 +2146,8 @@ function doExport(ids,fmt,opts){
   }).join('');
   openModal('<h3>'+esc(title)+'</h3><p class="sub">'+(opts.dynamic?'按当前已同步数据实时生成；新增案例同步后会进入下一次导出。':'按公文版式自适应排版，前端直接生成 PDF / MD')+'</p>'+
     env+largeWarn+
-    '<div class="fmt-opts four"><div class="fmt-opt pdf'+(S.fmt==='pdf'?' sel':'')+'" data-fmt="pdf"><div class="fi">PDF</div><div class="ft">公文版式</div></div>'+
-    '<div class="fmt-opt docx'+(S.fmt==='docx'?' sel':'')+'" data-fmt="docx"><div class="fi">DOCX</div><div class="ft">Word文档</div></div>'+
-    '<div class="fmt-opt md'+(S.fmt==='md'?' sel':'')+'" data-fmt="md"><div class="fi">MD</div><div class="ft">纯文本</div></div>'+
-    '<div class="fmt-opt csv'+(S.fmt==='csv'?' sel':'')+'" data-fmt="csv"><div class="fi">CSV</div><div class="ft">表格清单</div></div></div>'+
+    '<div class="fmt-opts two"><div class="fmt-opt docx'+(S.fmt==='docx'?' sel':'')+'" data-fmt="docx"><div class="fi">DOCX</div><div class="ft">Word文档</div></div>'+
+    '<div class="fmt-opt md'+(S.fmt==='md'?' sel':'')+'" data-fmt="md"><div class="fi">MD</div><div class="ft">Markdown</div></div></div>'+
     '<label class="dl-name-label" for="exName">保存文件名</label>'+
     '<input id="exName" class="dl-name-input" value="'+esc(initialName)+'" placeholder="例如：最高法_285篇_全文">'+
     '<div class="pick-list">'+picks+(n>12?'<div class="pick-row">… 其余 '+(n-12)+' 篇</div>':'')+'</div>'+
@@ -2119,23 +2171,31 @@ function doExport(ids,fmt,opts){
     closeModal();
   };
   $('exGo').onclick=function(){
+    var exBtn=$('exGo');
+    if(exBtn.disabled) return;
+    exBtn.disabled=true;
+    exBtn.textContent='正在生成…';
     var rawName=$('exName')? $('exName').value:nameBase;
     var t=ensureFileExt(sanitizeFileName(rawName,nameBase),S.fmt);
     var regen=opts.regen||{ids:S.exportIds,fmt:S.fmt,title:title};
+    var restoreExButton=function(){
+      var b=$('exGo');
+      if(b){ b.disabled=false; b.textContent='开始生成 '+String(S.fmt||'').toUpperCase(); }
+    };
     if(S.fmt==='md'){
       try{
         var md=buildMD(list,title.replace(/^导出/,''));
         var mdMeta={count:n,org:opts.org,fmt:'md',dynamic:opts.dynamic,regen:regen};
         exportTextNativeOrBlob(md,t,mdMeta,'text/markdown;charset=utf-8','text/markdown;charset=utf-8');
         toast('MD 正在保存',n+' 篇；完成后可直接打开或分享','✓');
-      }catch(e){ toast('MD 生成失败',e.message||String(e),'!'); }
+      }catch(e){ restoreExButton(); toast('MD 生成失败',e.message||String(e),'!'); }
     }else if(S.fmt==='csv'){
       try{
         var csv=buildCSV(list);
         var csvMeta={count:n,org:opts.org,fmt:'csv',dynamic:opts.dynamic,regen:regen};
         exportTextNativeOrBlob(csv,t,csvMeta,'text/csv;charset=utf-8','text/csv;charset=utf-8');
         toast('CSV 正在保存',n+' 条；完成后可直接打开或用 Excel/WPS 分享','✓');
-      }catch(e){ toast('CSV 生成失败',e.message||String(e),'!'); }
+      }catch(e){ restoreExButton(); toast('CSV 生成失败',e.message||String(e),'!'); }
     }else if(S.fmt==='docx'&&!GCFile.hasMethod('generateDocx')&&!GCFile.hasMethod('generateDocxFromCache')){
       try{
         var wordHtml=buildWordHtml(list,title.replace(/^导出/,''));
@@ -2143,12 +2203,12 @@ function doExport(ids,fmt,opts){
         exportTextNativeOrBlob(wordHtml,t,wordMeta,
           'application/msword;charset=utf-8','application/msword;charset=utf-8');
         toast('Word 正在保存',n+' 篇；若系统未识别为 docx，请用 WPS/Word 打开','✓');
-      }catch(e){ toast('Word 生成失败',e.message||String(e),'!'); }
+      }catch(e){ restoreExButton(); toast('Word 生成失败',e.message||String(e),'!'); }
     }else if(S.fmt==='docx'||nativePdfReady){
       var nativeFmt=S.fmt==='docx'?'docx':'pdf';
       var nativeToken={cancelled:false};
       activePdfExport=nativeToken;
-      $('exGo').disabled=true; $('exGo').textContent=nativeFmt==='docx'?'正在用系统排版生成 Word…':'正在用系统排版生成 PDF…';
+      $('exGo').textContent=nativeFmt==='docx'?'正在用系统排版生成 Word…':'正在用系统排版生成 PDF…';
       generateNativeOffice(nativeFmt,title.replace(/^导出/,''),t,list,function(done,total){
         $('exGo').textContent='正在写入案例 '+Math.round(done/total*100)+'%';
       },nativeToken).then(function(res){
@@ -2160,12 +2220,28 @@ function doExport(ids,fmt,opts){
         activePdfExport=null;
         $('exGo').disabled=false;
         $('exGo').textContent=nativeFmt==='docx'?'重试生成 Word':'重试生成 PDF';
-        if(err&&/CANCELLED|取消/i.test(err.message||String(err))){
+        var message=(err&&err.message)||String(err);
+        clog((nativeFmt==='docx'?'Word':'PDF')+'原生生成失败：'+message);
+        if(err&&/CANCELLED|取消/i.test(message)){
           closeModal();
           toast(nativeFmt==='docx'?'已取消 Word 生成':'已取消 PDF 生成','','!');
-        }else{
-          toast(nativeFmt==='docx'?'Word 生成失败':'原生 PDF 生成失败',(err&&err.message)||String(err),'!');
+          return;
         }
+        if(nativeFmt==='docx'){
+          try{
+            clog('改用 Word 兼容文档（.doc）兜底导出');
+            var wordHtml=buildWordHtml(list,title.replace(/^导出/,''));
+            var compatName=stripExt(t)+'.doc';
+            var compatMeta={count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,regen:regen,compat:true};
+            exportTextNativeOrBlob(wordHtml,compatName,compatMeta,
+              'application/msword;charset=utf-8','application/msword;charset=utf-8');
+            toast('Word 兼容文档已生成','如 WPS 提示格式，选择“是/继续打开”即可','✓');
+            return;
+          }catch(fallbackErr){
+            clog('Word 兼容兜底也失败：'+((fallbackErr&&fallbackErr.message)||String(fallbackErr)));
+          }
+        }
+        toast(nativeFmt==='docx'?'Word 生成失败':'原生 PDF 生成失败',message,'!');
       });
     }else{
       var pdfToken={cancelled:false};
@@ -2398,9 +2474,18 @@ function switchTab(tab){
 function openSettings(){ $('pageSettings').classList.add('show'); renderLog(); }
 function closeSettings(){ $('pageSettings').classList.remove('show'); }
 function buildLogText(){
+  var bridgeText='未检测到';
+  try {
+    if (window.GCFile) {
+      bridgeText=GCFile.isNative ? ('已连接；Word='+!!GCFile.hasMethod('generateDocx')
+        +'，MD保存='+!!GCFile.hasMethod('saveText')
+        +'，打开='+!!GCFile.hasMethod('openFile')) : '网页降级模式（未注入安卓桥）';
+    }
+  } catch (e) { bridgeText='检测异常：'+e.message; }
   return '# 指导性案例库 · 试验 App 诊断日志\n\n生成时间：'+new Date().toLocaleString('zh-CN')+'\n'+
     '更新方式：前端直连官网 / 公开数据源（无后端中转）\n'+
     '内置官网源：'+S.sources.length+' 个，已清洗案例：'+S.articles.length+' 篇\n'+
+    '安卓导出桥：'+bridgeText+'\n'+
     '自动检查：'+(S.state.auto_check?'开启':'关闭')+'，上次同步：'+(S.state.last_sync||'—')+'\n\n## 运行日志\n\n```\n'+S.log.join('\n')+'\n```\n';
 }
 function copyText(t,ok){
@@ -2504,6 +2589,7 @@ function bind(){
   $('selCsv').onclick=exportSelectedCsv;
   $('selClear').onclick=function(){ S.selected.clear(); renderList(); renderSelbar(); };
   $('selPdf').onclick=function(){ doExport(null,'pdf'); };
+  $('selDocx').onclick=function(){ doExport(null,'docx'); };
   $('selMd').onclick=function(){ doExport(null,'md'); };
   $('exportNotesBtn').onclick=downloadNotesMarkdown;
   $('exportFavCsvBtn').onclick=exportFavoritesCsv;
@@ -2550,6 +2636,9 @@ window.addEventListener('unhandledrejection',function(e){
 /* 正常启动流程：① 加载系统组件 → ② 有缓存立即显示、无缓存从官网拉取 → ③ 最新到最旧显示 → ④ 下载时按需加载 PDF 组件 */
 recalcCauses();
 bind();
+try {
+  clog('安卓导出桥：'+(GCFile.isNative?'已注入（Word/MD/打开接口待调用）':'未注入，将使用网页下载降级'));
+} catch (e) {}
 if(S.articles.length>=500&&S.state.data_build){
   /* 已有本地缓存：立即渲染，后台只做轻量版本比对（一致则零下载） */
   refresh();
