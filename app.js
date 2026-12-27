@@ -2758,11 +2758,12 @@ async function exportPdfBatches(ids,opts){
   var rawList=ids.map(function(id){ return S.articles.filter(function(x){return x.id===id;})[0]; }).filter(Boolean);
   var allList=prepareExportList(rawList,opts);
   if(!allList.length){ toast('没有可导出的案例','','!'); return; }
-  var size=50, total=Math.ceil(allList.length/size), token={cancelled:false};
+  var size=Math.min(50,Math.max(1,parseInt(opts.batchSize,10)||50));
+  var total=Math.ceil(allList.length/size), token={cancelled:false};
   activePdfExport=token;
   var saved=0, failed=0, stamp=nowStr().replace(/[- :]/g,'');
   var base=sanitizeFileName((opts.filePrefix||'指导性案例库')+'_'+stamp+'_'+allList.length+'篇');
-  openModal('<h3>分批生成 PDF</h3><p class="sub">每批 50 篇，生成并保存一个 PDF；这样可避免一次性排版 551 篇导致内存不足或页面卡死。</p>'+
+  openModal('<h3>分批生成 PDF</h3><p class="sub">每批最多 '+size+' 篇，共 '+total+' 个 PDF；分批生成并保存，可避免一次性排版大量案例导致内存不足或页面卡死。</p>'+
     '<div class="env-tip" id="batchProgress">准备中…</div>'+
     '<div class="m-actions"><button class="ghost" id="batchCancel">取消后续批次</button></div>');
   $('batchCancel').onclick=function(){
@@ -2985,6 +2986,24 @@ function doExport(ids,fmt,opts){
   var genOptions={version:version,includeNotes:includeNotes};
   var list=prepareExportList(rawList,genOptions);
   var n=list.length, all=n===S.articles.length;
+  var pdfBatchSizes=[10,20,30,50];
+  var savedBatchSize=parseInt(LS.get('gc_pdf_batch_size',50),10);
+  var pdfBatchSize=pdfBatchSizes.indexOf(savedBatchSize)>=0?savedBatchSize:50;
+  var batchConfirmed=false;
+  function pdfBatchCount(size){
+    return Math.max(1,Math.ceil(n/Math.min(50,Math.max(1,parseInt(size,10)||50))));
+  }
+  function currentPdfBatchSize(){
+    var sel=$('exBatchSize');
+    return Math.min(50,Math.max(1,parseInt(sel?sel.value:pdfBatchSize,10)||pdfBatchSize));
+  }
+  function resetPdfBatchConfirm(){
+    batchConfirmed=false;
+    var box=$('exBatchConfirm');
+    if(box){ box.classList.add('hidden'); box.innerHTML=''; }
+    var go=$('exGo');
+    if(go&&!go.disabled) go.textContent='开始生成 '+String(S.fmt||'PDF').toUpperCase();
+  }
   var noteCount=S.notes.filter(function(note){return S.exportIds.indexOf(note.caseId)>=0;}).length;
   var title=opts.title||(all?'导出全部 '+n+' 篇案例':'导出已选 '+n+' 篇案例');
   var nativeDocxReady=GCFile.hasMethod('generateDocx')||GCFile.hasMethod('generateDocxFromCache');
@@ -2993,7 +3012,7 @@ function doExport(ids,fmt,opts){
       ? '<div class="env-tip ok">✓ 安卓 Word 导出：生成后直接保存到下载目录；若原生 Word 生成失败，会改用本地 DOCX/兼容文档兜底。</div>'
       : '<div class="env-tip warn">当前安卓壳未提供原生 Word 生成，将使用网页本地 DOCX 生成；若文件无法保存，请改用 MD 或分享保存。</div>')
     : '<div class="env-tip ok">✓ PDF 由前端直接生成 A4 文件，使用系统中文字体，不下载字库；生成后自动下载，并可在文件操作窗打开、保存或分享。</div>';
-  var largeWarn=(n>=100)?'<div class="env-tip warn">本次为长篇导出：PDF/Word 排版可能耗时较长；如遇卡顿，可先导出 Markdown，或按机关、筛选结果分批导出。</div>':'';
+  var largeWarn=(n>50)?'<div class="env-tip warn">本次为长篇导出：PDF 会按每批最多 50 篇生成多个文件，并在开始前确认批数；Word/Markdown 仍为单个文件，长篇排版可能耗时较长。若遇卡顿，可减少导出范围或改用 Markdown。</div>':'';
   var stamp=nowStr().replace(/[- :]/g,'');
   var defaultBase=(opts.filePrefix||'指导性案例库')+'_'+stamp+'_'+n+'篇';
   var nameBase=sanitizeFileName(opts.nameBase||defaultBase,defaultBase);
@@ -3014,6 +3033,16 @@ function doExport(ids,fmt,opts){
       '<span>同时包含摘录与批注'+
         '<small>'+(noteCount?'按原文位置附在对应段落后；本次共 '+noteCount+' 条批注。':'当前导出范围没有批注，可先在阅读页选中文字添加批注。')+'</small>'+
       '</span></label>'+
+    '<div id="pdfBatchBox" class="batch-plan'+(S.fmt==='pdf'?'':' hidden')+'">'+
+      '<p class="opt-label">PDF 每批篇数（最高 50 篇）</p>'+
+      '<select id="exBatchSize" class="batch-size-select" aria-label="PDF 每批篇数">'+
+        pdfBatchSizes.map(function(size){
+          return '<option value="'+size+'"'+(size===pdfBatchSize?' selected':'')+'>每批 '+size+' 篇</option>';
+        }).join('')+
+      '</select>'+
+      '<div id="exBatchPlan" class="env-tip"></div>'+
+      '<div id="exBatchConfirm" class="batch-confirm hidden"></div>'+
+    '</div>'+
   '</div>';
   openModal('<h3>'+esc(title)+'</h3><p class="sub">'+(opts.dynamic?'按当前已同步数据实时生成；新增案例同步后会进入下一次导出。':'按公文版式自适应排版，可导出 PDF、Word 或 Markdown。')+'</p>'+
     env+largeWarn+exportOptions+
@@ -3026,6 +3055,30 @@ function doExport(ids,fmt,opts){
     '<div class="m-actions"><button class="ghost" id="exCancel">取消</button><button class="go" id="exGo">开始生成 '+S.fmt.toUpperCase()+'</button></div>');
   var nameInput=$('exName');
   if(nameInput){ nameInput.focus(); nameInput.setSelectionRange(nameInput.value.length,nameInput.value.length); }
+  function updatePdfBatchPlan(){
+    var box=$('pdfBatchBox'), plan=$('exBatchPlan');
+    if(!box||!plan) return;
+    var isPdf=S.fmt==='pdf';
+    box.classList.toggle('hidden',!isPdf);
+    if(!isPdf) return;
+    var size=currentPdfBatchSize(), batches=pdfBatchCount(size);
+    plan.className='env-tip '+(batches>1?'warn':'ok');
+    plan.innerHTML=batches>1
+      ? '共 <b>'+n+'</b> 篇，按每批最多 <b>'+size+'</b> 篇，将生成 <b>'+batches+'</b> 个 PDF 文件；开始前会再次确认批数。'
+      : '共 <b>'+n+'</b> 篇，将生成 <b>1</b> 个 PDF 文件。';
+    var confirmBox=$('exBatchConfirm');
+    if(confirmBox&&batchConfirmed) confirmBox.classList.add('hidden');
+  }
+  var batchSelect=$('exBatchSize');
+  if(batchSelect){
+    batchSelect.onchange=function(){
+      pdfBatchSize=currentPdfBatchSize();
+      LS.set('gc_pdf_batch_size',pdfBatchSize);
+      resetPdfBatchConfirm();
+      updatePdfBatchPlan();
+    };
+  }
+  updatePdfBatchPlan();
   Array.prototype.forEach.call($('modalBody').querySelectorAll('[name="exVersion"]'),function(radio){
     radio.addEventListener('change',function(){
       version=radio.value;
@@ -3034,6 +3087,8 @@ function doExport(ids,fmt,opts){
         var input=card.querySelector('input[type="radio"]');
         card.classList.toggle('sel',!!input&&input.checked);
       });
+      resetPdfBatchConfirm();
+      updatePdfBatchPlan();
     });
   });
   var notesInput=$('exNotes');
@@ -3041,6 +3096,7 @@ function doExport(ids,fmt,opts){
     notesInput.addEventListener('change',function(){
       includeNotes=notesInput.checked;
       S.exportOpts.includeNotes=includeNotes;
+      resetPdfBatchConfirm();
     });
   }
   Array.prototype.forEach.call($('modalBody').querySelectorAll('[data-fmt]'),function(b){
@@ -3058,6 +3114,8 @@ function doExport(ids,fmt,opts){
       }
       var goBtn=$('exGo');
       if(goBtn&&!goBtn.disabled) goBtn.textContent='开始生成 '+nextFmt.toUpperCase();
+      resetPdfBatchConfirm();
+      updatePdfBatchPlan();
     };
   });
   if(S.fmt==='pdf') loadPdfLib(function(){}).catch(function(){});
@@ -3073,6 +3131,18 @@ function doExport(ids,fmt,opts){
   $('exGo').onclick=function(){
     var exBtn=$('exGo');
     if(exBtn.disabled) return;
+    var pendingBatchSize=currentPdfBatchSize();
+    var pendingBatchCount=pdfBatchCount(pendingBatchSize);
+    if(S.fmt==='pdf'&&pendingBatchCount>1&&!batchConfirmed){
+      batchConfirmed=true;
+      exBtn.textContent='确认生成 '+pendingBatchCount+' 个 PDF';
+      var confirmBox=$('exBatchConfirm');
+      if(confirmBox){
+        confirmBox.classList.remove('hidden');
+        confirmBox.innerHTML='<b>请确认批数：</b>本次共 <b>'+n+'</b> 篇，按每批最多 <b>'+pendingBatchSize+'</b> 篇，将下载 <b>'+pendingBatchCount+'</b> 个 PDF 文件。再次点击下方按钮才会开始；如需调整，可修改每批篇数。';
+      }
+      return;
+    }
     exBtn.disabled=true;
     exBtn.textContent='正在生成…';
     var versionRadio=$('modalBody').querySelector('input[name="exVersion"]:checked');
@@ -3097,12 +3167,14 @@ function doExport(ids,fmt,opts){
       if(b){ b.disabled=false; b.textContent='开始生成 '+String(S.fmt||'').toUpperCase(); }
     };
     if(S.fmt==='pdf'){
+      var activeBatchSize=currentPdfBatchSize();
+      var activeBatchCount=pdfBatchCount(activeBatchSize);
       var pdfMeta=Object.assign({count:n,org:opts.org,fmt:'pdf',dynamic:opts.dynamic,regen:regen},genOptions);
-      if(n>50){
+      if(activeBatchCount>1){
         closeModal();
         exportPdfBatches(S.exportIds,{
           title:title,filePrefix:opts.filePrefix,regen:regen,
-          org:opts.org,dynamic:opts.dynamic,
+          org:opts.org,dynamic:opts.dynamic,batchSize:activeBatchSize,
           version:version,includeNotes:includeNotes
         }).catch(function(err){
           clog('分批 PDF 导出失败：'+((err&&err.message)||String(err)));
