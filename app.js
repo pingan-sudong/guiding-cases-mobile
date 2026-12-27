@@ -681,6 +681,7 @@ function openReader(id){
   updateReaderActionState();
   applyTheme();
   $('reader').classList.add('show');
+  document.body.classList.add('reader-open');
   restoreReaderProgress();
 }
 function applyTheme(){
@@ -696,6 +697,7 @@ function applyTheme(){
 function closeReader(){
   if(S.cur) saveReaderProgress();
   $('reader').classList.remove('show');
+  document.body.classList.remove('reader-open');
   S.cur=null;
   renderMine();
 }
