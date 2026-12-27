@@ -248,11 +248,26 @@ function buildMD(list,title){
   });
   return s;
 }
-/* PDF 组件按需加载：点「下载 PDF」时才加载 jsPDF + 仿宋中文字库 */
+/* PDF 组件按需加载：点「下载 PDF」时才加载 jsPDF + 仿宋中文字库。
+   组件与字库均为静态文件：用 force-cache 复用浏览器缓存，首次下载后不再重复拉取；
+   带 30 秒超时，失败给出明确提示，不会无声卡在加载中。 */
 var _pdfPromise=null;
-function loadPdfLib(){
+function loadPdfLib(onStage){
   if(_pdfPromise) return _pdfPromise;
   _pdfPromise=new Promise(function(res,rej){
+    function stage(t){ if(onStage) onStage(t); }
+    function fetchTO(url,ms){
+      var ctl=('AbortController' in window)?new AbortController():null;
+      var timer=setTimeout(function(){ if(ctl) ctl.abort(); },ms||30000);
+      return fetch(url,{cache:'force-cache',signal:ctl?ctl.signal:undefined}).then(function(r){
+        clearTimeout(timer);
+        if(!r.ok) throw new Error('HTTP '+r.status);
+        return r.text();
+      }).catch(function(e){
+        clearTimeout(timer);
+        throw new Error((e.name==='AbortError'?'加载超时（网络较慢）':'加载失败')+': '+url);
+      });
+    }
     function runCode(code,cb){
       var url=URL.createObjectURL(new Blob([code],{type:'application/javascript'}));
       var s=document.createElement('script'); s.src=url;
@@ -262,19 +277,22 @@ function loadPdfLib(){
     }
     function loadFont(cb){
       if(window.__casesFontB64){ cb(); return; }
-      fetch('vendor/font_fangsong.b64',{cache:'no-store'}).then(function(r){
-        if(!r.ok) throw new Error('字体加载失败'); return r.text();
-      }).then(function(t){ window.__casesFontB64=t.trim(); cb(); }).catch(rej);
+      stage('加载仿宋字库…（首次约 3MB，之后秒开）');
+      fetchTO('vendor/font_fangsong.b64',60000).then(function(t){
+        window.__casesFontB64=t.trim(); cb();
+      }).catch(rej);
     }
     if(window.jspdf&&window.jspdf.jsPDF){ loadFont(res); return; }
-    fetch('vendor/jspdf.umd.min.js',{cache:'no-store'}).then(function(r){
-      if(!r.ok) throw new Error('PDF 组件加载失败'); return r.text();
-    }).then(function(code){ runCode(code,function(){ loadFont(res); }); }).catch(rej);
+    stage('加载 PDF 组件…');
+    fetchTO('vendor/jspdf.umd.min.js',30000).then(function(code){ runCode(code,function(){ loadFont(res); }); }).catch(rej);
   });
   return _pdfPromise;
 }
 function exportPDF(list,title,ok,fail){
-  loadPdfLib().then(function(){
+  loadPdfLib(function(t){
+    var b=document.getElementById('exGo');
+    if(b&&b.disabled) b.textContent=t;
+  }).then(function(){
     var Ctor=(window.jspdf&&window.jspdf.jsPDF)||window.jsPDF;
     var doc=new Ctor({orientation:'portrait',unit:'mm',format:'a4'});
     var FN='fangsong', b64=window.__casesFontB64;
@@ -288,38 +306,66 @@ function exportPDF(list,title,ok,fail){
         doc.text('— '+p+' —',PW/2,PH-16,{align:'center'}); }
     }
     function nextPage(){ doc.addPage(); y=MT; used=0; }
-    function lines(text,size,indent){
-      doc.setFontSize(size);
-      var first='　　'+text;
-      return doc.splitTextToSize(indent?first:text,CW);
+    /* 中文公文排版：英文/数字整词不拆断 + 行首行尾禁则 + 两端对齐（词间匀隙） */
+    var NO_LEAD="），。、；：！？％‰》」』”’…,.:;!?%)>";
+    var NO_TRAIL="（《「『“‘([{";
+    function tokenize(text){
+      var toks=[],m,re=/([A-Za-z0-9][A-Za-z0-9.\-_/&’']*)|[\s\S]/g;
+      while((m=re.exec(text))) toks.push(m[0]);
+      return toks;
     }
-    function put(text,size,align){
-      var ls=lines(text,size,false);
-      ls.forEach(function(l){
-        if(used>=cap) nextPage();
-        doc.setFontSize(size); doc.text(l,align==='center'?PW/2:ML,y,{align:align||'left'});
-        y+=lh; used++;
+    function measure(toks,size){
+      doc.setFontSize(size);
+      var w=0;
+      toks.forEach(function(t){ w+=doc.getTextWidth(t); });
+      return w;
+    }
+    function wrapBody(text,size,indent){
+      doc.setFontSize(size);
+      var toks=tokenize((indent?'　　':'')+text);
+      var lines=[],cur=[],w=0;
+      function flush(){ if(cur.length){ lines.push({toks:cur,w:measure(cur,size)}); cur=[]; } }
+      for(var i=0;i<toks.length;i++){
+        var t=toks[i],tw=doc.getTextWidth(t);
+        if(cur.length===0||w+tw<=CW){ cur.push(t); w+=tw; continue; }
+        if(NO_LEAD.indexOf(t)>=0){ cur.push(t); w+=tw; continue; } /* 行首禁则：标点挤入本行 */
+        var carry=[];
+        while(cur.length&&NO_TRAIL.indexOf(cur[cur.length-1])>=0){ carry.unshift(cur.pop()); }
+        flush();
+        cur=carry.concat([t]); w=measure(cur,size);
+      }
+      flush();
+      return lines;
+    }
+    function drawTokLine(line,size,mode){ /* mode: justify | left | center */
+      if(used>=cap) nextPage();
+      doc.setFontSize(size);
+      var toks=line.toks,w=line.w,gap=0,x=ML;
+      if(mode==='justify'&&toks.length>1) gap=(CW-w)/(toks.length-1); /* 两端对齐：仅词间加隙，不断英文词 */
+      if(mode==='center') x=ML+(CW-w)/2;
+      toks.forEach(function(t){
+        doc.text(t,x,y);
+        x+=doc.getTextWidth(t)+gap;
       });
+      y+=lh; used++;
+    }
+    function putLine(text,size,mode){
+      wrapBody(text,size,false).forEach(function(l){ drawTokLine(l,size,mode); });
     }
     function putBody(text,size){
-      var ls=lines(text,size,true);
-      ls.forEach(function(l,i){
-        if(used>=cap) nextPage();
-        doc.setFontSize(size);
-        doc.text(l,ML,y,{align:'justify',maxWidth:CW});
-        y+=lh; used++;
-      });
+      var ls=wrapBody(text,size,true);
+      ls.forEach(function(l,i){ drawTokLine(l,size,i<ls.length-1?'justify':'left'); });
     }
-    put(title,22,'center'); y+=lh*0.6; used+=0.6;
+    putLine(title,22,'center'); y+=lh*0.6; used+=0.6;
     list.forEach(function(a,idx){
       if(idx>0) nextPage();
-      put(a.label+'　'+a.title,15,'center');
-      put(a.source+(a.date?'　'+a.date:''),10.5,'center');
+      putLine(a.label+'　'+a.title,15,'center');
+      putLine(a.source+(a.date?'　'+a.date:''),10.5,'center');
       y+=lh*0.4; used+=0.4;
       (a.paragraphs||[]).forEach(function(p){
         if(/^【[^】]+】$/.test(p)){
           if(used>=cap-1) nextPage();
-          put(p,14,'left');
+          putLine(p,14,'left');
         }else putBody(p,14);
       });
     });
@@ -380,6 +426,12 @@ var DATA_URLS=[
   'data.js',
   'https://pingan-sudong.github.io/guiding-cases-mobile/data.js',
   'https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases-mobile@gh-pages/data.js'
+];
+/* 轻量版本文件（约 200B）：先比 build，一致则复用本地缓存，避免每次全量下载 data.js */
+var VERSION_URLS=[
+  'data-version.json',
+  'https://pingan-sudong.github.io/guiding-cases-mobile/data-version.json',
+  'https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases-mobile@gh-pages/data-version.json'
 ];
 function nativeHttp(){
   var C=window.Capacitor;
@@ -448,30 +500,54 @@ function checkDataUpdate(silent,onDone){
   if(S.busy){ if(onDone) onDone(false); return; }
   S.busy=true;
   if(!silent){ $('uContent').disabled=true; $('uContent').textContent='检查中…'; }
-  var i=0, errs=[];
+  var i=0, vi=0, errs=[];
   function finish(ok,r){
     S.busy=false;
     refresh();
     if(!silent){ $('uContent').disabled=false; $('uContent').textContent='检查更新'; }
     if(onDone) onDone(ok,r);
   }
-  function next(){
-    if(i>=DATA_URLS.length){
-      if(!silent) toast('检查未完成','官网直连受限：'+(errs[0]||'网络不可达'),'!');
-      finish(false);
-      return;
+  /* 全量拉取：仅在本地无缓存、或版本比对发现新 build 时执行 */
+  function fullPull(){
+    i=0;
+    function next(){
+      if(i>=DATA_URLS.length){
+        if(!silent) toast('检查未完成','官网直连受限：'+(errs[0]||'网络不可达'),'!');
+        finish(false);
+        return;
+      }
+      var u=DATA_URLS[i++];
+      var full=u+(u.indexOf('?')>=0?'&':'?')+'_t='+Date.now();
+      httpGet(full).then(function(t){
+        var parsed=parseCases(t);
+        var r=applySync(parsed,u);
+        if(!silent) toast(r.added>0?'发现新批次':'已是最新',
+          r.added>0?'新增 '+r.added+' 篇，已同步':'当前 '+S.articles.length+' 篇与官网数据源一致',r.added>0?'✨':'✓');
+        finish(true,r);
+      }).catch(function(e){ errs.push(e.message||String(e)); next(); });
     }
-    var u=DATA_URLS[i++];
-    var full=u+(u.indexOf('?')>=0?'&':'?')+'_t='+Date.now();
-    httpGet(full).then(function(t){
-      var arr=parseCases(t);
-      var r=applySync(arr,u);
-      if(!silent) toast(r.added>0?'发现新批次':'已是最新',
-        r.added>0?'新增 '+r.added+' 篇，已同步':'当前 '+S.articles.length+' 篇与官网数据源一致',r.added>0?'✨':'✓');
-      finish(true,r);
-    }).catch(function(e){ errs.push(e.message||String(e)); next(); });
+    next();
   }
-  next();
+  /* 轻量比对：版本一致直接复用本地缓存，不下载全量 */
+  function tryVersion(){
+    if(vi>=VERSION_URLS.length){ fullPull(); return; }
+    var u=VERSION_URLS[vi++];
+    httpGet(u+(u.indexOf('?')>=0?'&':'?')+'_t='+Date.now()).then(function(t){
+      var v;
+      try{ v=JSON.parse(t); }catch(e){ throw new Error('版本文件不符'); }
+      if(v&&v.build&&v.build===S.state.data_build&&S.articles.length>=500){
+        S.state.last_sync=nowStr(); LS.set(SYNC_TIME_KEY,S.state.last_sync);
+        clog('官网比对：数据版本 '+v.build+' 与本地一致，复用本地缓存 '+S.articles.length+' 篇，省去全量下载');
+        $('dataUpDesc').textContent='直连官网公开数据源 · 共 '+S.articles.length+' 篇 · 上次同步 '+S.state.last_sync.slice(5);
+        if(!silent) toast('已是最新','数据版本 '+v.build+' 与官网一致（复用本地缓存，未重新下载）','✓');
+        finish(true,{added:0,updated:0,reused:true});
+        return;
+      }
+      clog('版本比对：官网 '+v.build+' ≠ 本地 '+(S.state.data_build||'无缓存')+'，开始全量拉取');
+      fullPull();
+    }).catch(function(e){ errs.push(e.message||String(e)); tryVersion(); });
+  }
+  tryVersion();
 }
 function showBootLoading(msg){
   $('count').textContent='…';
@@ -575,22 +651,59 @@ function bind(){
   });
   history.pushState(null,'',location.href);
 }
-/* 正常启动流程：① 加载系统组件 → ② 从官网拉取全部案例 → ③ 最新到最旧显示 → ④ 下载时按需加载 PDF 组件 */
+/* 正常启动流程：① 加载系统组件 → ② 有缓存立即显示、无缓存从官网拉取 → ③ 最新到最旧显示 → ④ 下载时按需加载 PDF 组件 */
 recalcCauses();
 bind();
-clog('① 系统组件加载完成，开始从官网拉取指导性案例');
-showBootLoading('正在加载系统组件…');
-setTimeout(function(){
-  showBootLoading('正在从官网拉取全部指导性案例…');
-  checkDataUpdate(true,function(ok,r){
-    if(ok){
-      clog('② 官网拉取完成：'+S.articles.length+' 篇；③ 已按最新到最旧排序显示');
-      toast('已从官网拉取 '+S.articles.length+' 篇','按最新到最旧排列 · 老案例已本地缓存','✓');
-    }else{
-      clog('官网暂不可达，回退本地缓存：'+S.articles.length+' 篇；③ 已按最新到最旧排序显示');
-      toast('已加载本地缓存 '+S.articles.length+' 篇','官网暂不可达，稍后自动重试','!');
+if(S.articles.length>=500&&S.state.data_build){
+  /* 已有本地缓存：立即渲染，后台只做轻量版本比对（一致则零下载） */
+  refresh();
+  clog('① 组件加载完成：本地缓存 '+S.articles.length+' 篇立即显示（版本 '+S.state.data_build+'）');
+  clog('③ 已按最新到最旧排序显示');
+  setTimeout(function(){
+    checkDataUpdate(true,function(ok,r){
+      if(ok&&r&&r.added>0){
+        $('updateTip').classList.remove('hidden');
+        $('tipTitle').textContent='官网已更新至 '+S.articles.length+' 篇';
+        $('tipDesc').textContent='新增 '+r.added+' 篇 · 已自动同步';
+      }
+    });
+  },600);
+}else{
+  clog('① 系统组件加载完成，本地无缓存，开始从官网拉取指导性案例');
+  showBootLoading('正在加载系统组件…');
+  setTimeout(function(){
+    showBootLoading('正在从官网拉取全部指导性案例…');
+    checkDataUpdate(true,function(ok){
+      if(ok){
+        clog('② 官网拉取完成：'+S.articles.length+' 篇；③ 已按最新到最旧排序显示');
+        toast('已从官网拉取 '+S.articles.length+' 篇','按最新到最旧排列 · 已存入本地缓存','✓');
+      }else{
+        clog('官网暂不可达：显示内置案例 '+S.articles.length+' 篇');
+        toast('已加载内置数据 '+S.articles.length+' 篇','官网暂不可达，稍后自动重试','!');
+      }
+    });
+  },180);
+}
+/* 自动检查调度：每天 08:00 / 14:00 各检查一次（官网不是天天发案例，无需频繁轮询）；
+   启动时也会做一次轻量版本比对，一致则零下载。 */
+var CHECK_SLOTS=[8*60,14*60], _lastSlot='';
+function scheduleDailyChecks(){
+  setInterval(function(){
+    if(!S.state.auto_check||S.busy) return;
+    var now=new Date(), m=now.getHours()*60+now.getMinutes();
+    var slot=now.toDateString()+'#'+m;
+    if(CHECK_SLOTS.indexOf(m)>=0&&_lastSlot!==slot){
+      _lastSlot=slot;
+      clog('定时检查（'+(m===8*60?'08:00':'14:00')+'）：轻量比对官网版本');
+      checkDataUpdate(true,function(ok,r){
+        if(ok&&r&&r.added>0){
+          $('updateTip').classList.remove('hidden');
+          $('tipTitle').textContent='官网已更新至 '+S.articles.length+' 篇';
+          $('tipDesc').textContent='新增 '+r.added+' 篇 · 已自动同步';
+        }
+      });
     }
-  });
-},180);
-setInterval(function(){ if(S.state.auto_check&&!S.busy) checkDataUpdate(true); },1800000);
+  },60000);
+}
+scheduleDailyChecks();
 })();
