@@ -31,7 +31,7 @@ button,input,select{font-family:inherit}
   .update-tip{margin-top:10px}
   #content{max-width:var(--wide);margin:0 auto}
   .list{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
-  .reader,.card-sec,.pager{max-width:var(--wide);margin-left:auto;margin-right:auto}
+  .reader,.card-sec,.pager,#pageDownloads{max-width:var(--wide);margin-left:auto;margin-right:auto}
   .tabbar,.selbar{max-width:var(--wide)}
 }
 header{position:sticky;top:0;z-index:30;background:rgba(250,247,243,.88);backdrop-filter:saturate(1.6) blur(18px);-webkit-backdrop-filter:saturate(1.6) blur(18px);border-bottom:1px solid var(--line);padding:calc(12px + env(safe-area-inset-top,0px)) 16px 10px}
@@ -132,6 +132,7 @@ mark{background:#FFF0A8;color:inherit;border-radius:2px;padding:0 1px}
 .dl-item.org-item{flex-wrap:wrap;align-items:flex-start}
 .dl-item.org-item .dl-info{flex:1 1 calc(100% - 52px);min-width:0}
 .dl-item.org-item .dl-actions{flex:0 0 100%;width:100%;justify-content:flex-start;padding-left:52px;margin-top:1px}
+@media (min-width:768px){.dl-item.org-item .dl-actions{justify-content:flex-end}}
 .dl-note{font-size:11px;line-height:1.7;color:var(--ink-3);padding:8px 2px 2px}
 .dl-name-label{display:block;font-size:11px;color:var(--ink-3);letter-spacing:.04em;margin:10px 0 5px;font-weight:600}
 .dl-name-input{width:100%;box-sizing:border-box;border:1px solid var(--line-2);border-radius:10px;padding:11px 12px;font-size:14px;background:var(--card);color:var(--ink);margin:0}
@@ -139,7 +140,7 @@ mark{background:#FFF0A8;color:inherit;border-radius:2px;padding:0 1px}
 
 /* 更新中心 / 通用区块 */
 .card-sec{margin:12px 16px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
-.sec-h{font-size:11px;color:var(--ink-3);letter-spacing:.08em;padding:14px 16px 6px;font-weight:600}
+.sec-h{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--ink-3);letter-spacing:.08em;padding:14px 16px 6px;font-weight:600}
 .up-row{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line)}
 .up-row:last-child{border-bottom:none}
 .up-ic{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;flex:0 0 auto;background:var(--red-100);color:var(--red-600)}
@@ -282,10 +283,7 @@ details.more[open] summary::before{content:'▾ '}
   </div>
 
   <div id="pageDownloads" class="hidden">
-    <div class="card-sec">
-      <div class="sec-h">导出文件 · 点击打开或下载</div>
-      <div id="dlList"></div>
-    </div>
+    <div id="dlList"></div>
   </div>
 
   <div id="pageUpdate" class="hidden">
@@ -405,6 +403,6 @@ details.more[open] summary::before{content:'▾ '}
 </div>
 
 <div class="toast" id="toast"><div class="ta" id="toastIc">✓</div><div class="tb"><div class="tt" id="toastTt"></div><div class="td" id="toastTd"></div></div><button class="tx" id="toastX">×</button></div>
-<script src="app.js?v=20261227m"></script>
+<script src="app.js?v=20261227n"></script>
 </body>
 </html>
