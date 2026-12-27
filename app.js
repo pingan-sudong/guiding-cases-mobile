@@ -11,11 +11,11 @@ var LS = {
 };
 var META = window.CASES_META || {};
 var BUILTIN = window.CASES_DATA || [];
-var CACHE_KEY='gc_cases_sync_v1', SYNC_TIME_KEY='gc_sync_time_v1';
+var CACHE_KEY='gc_cases_sync_v1', SYNC_TIME_KEY='gc_sync_time_v1', BUILD_KEY='gc_data_build_v1';
 var LOG_KEY='gc_client_log_v1';
 var S = {
   articles: LS.get(CACHE_KEY, null) || BUILTIN,
-  state:{ version:META.version||'1.0.0', data_build:META.build||'—',
+  state:{ version:META.version||'1.0.0', data_build:LS.get(BUILD_KEY, null)||META.build||'—',
           last_sync:LS.get(SYNC_TIME_KEY, META.last_sync||''), auto_check:LS.get('gc_auto',true),
           last_export:META.last_export||null },
   sources:META.sources||[], exports:META.exports||[],
@@ -50,7 +50,8 @@ function dlBlob(text,name,type){
 }
 function dlStatic(fn){
   var a=document.createElement('a');
-  a.href=(location.protocol==='file:'?'exports/':'/exports/')+encodeURIComponent(fn);
+  /* 相对路径：本地服务与 GitHub Pages 子路径（/guiding-cases-mobile/）下均有效 */
+  a.href='exports/'+encodeURIComponent(fn);
   a.download=fn; document.body.appendChild(a); a.click(); document.body.removeChild(a);
 }
 
@@ -475,7 +476,7 @@ function applySync(parsed,from){
   if(m.sources&&m.sources.length) S.sources=m.sources;
   if(m.log&&m.log.length) S.log=m.log.slice(-120);
   if(m.version) S.state.version=m.version;
-  if(m.build) S.state.data_build=m.build;
+  if(m.build){ S.state.data_build=m.build; LS.set(BUILD_KEY,m.build); }
   var r=mergeCases(S.articles,arr);
   var changed=r.added>0||r.updated>0;
   if(changed){
@@ -600,7 +601,7 @@ function bind(){
   $('logBack').onclick=closeSettings;
   $('btnDlLog').onclick=downloadLog;
   $('btnClearCache').onclick=function(){
-    LS.set(CACHE_KEY,null); LS.set(SYNC_TIME_KEY,null); LS.set(LOG_KEY,[]);
+    LS.set(CACHE_KEY,null); LS.set(SYNC_TIME_KEY,null); LS.set(BUILD_KEY,null); LS.set(LOG_KEY,[]);
     toast('缓存已清除','将重新载入内置官网数据','✓');
     setTimeout(function(){ location.reload(); },600);
   };
