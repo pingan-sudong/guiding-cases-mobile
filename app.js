@@ -1936,8 +1936,11 @@ function downloadStatic(fn,size,opts){
     startRemoteDownload();
     return;
   }
-  /* 大 PDF 不再 fetch 成 Blob，避免 WebView 渲染进程内存溢出；直接交给浏览器/系统下载器。 */
-  if(opts.direct||!window.fetch||(size&&size>5*1024*1024)||/\.pdf$/i.test(fn)){
+  /* 手机端：一律先取成 Blob 再走“保存/分享”面板（WebView 里 a[download] 常被忽略，点了没反应）；
+     桌面端：PDF 与大文件仍直接交给浏览器下载器，省一次内存拷贝。 */
+  var isMobileUA=/Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent||'');
+  var bigFile=(size&&size>5*1024*1024)||/\.pdf$/i.test(fn);
+  if(opts.direct||!window.fetch||(!isMobileUA&&bigFile)){
     fallbackBrowserDownloadUrl(abs,alias);
     patchDlRecord(alias,{status:'browser'});
     toast('已开始下载',alias+' · 保存到手机「下载」文件夹；如未弹出，请用系统浏览器打开','✓');
@@ -2178,6 +2181,17 @@ function exportFormatKey(e){
 function formatLabel(fmt){
   return {pdf:'PDF',docx:'Word',md:'MD',csv:'CSV',file:'文件'}[fmt]||String(fmt||'文件').toUpperCase();
 }
+function orgKeyForFull(list){
+  if(!list||!list.length) return null;
+  var total=S.articles.length;
+  if(list.length===total) return 'all';
+  var org0=list[0].org;
+  var sameOrg=list.every(function(a){return a.org===org0;});
+  if(!sameOrg) return null;
+  var cnt=S.articles.filter(function(a){return a.org===org0;}).length;
+  if(list.length!==cnt) return null;
+  return org0==='最高法'?'最高法':(org0==='最高检'?'最高检':null);
+}
 function groupStaticExports(items){
   var map={}, groups=[];
   (items||[]).forEach(function(e){
@@ -2239,9 +2253,12 @@ function staticGroupCard(g,opts){
         (meta?'<div class="p">'+meta+'</div>':'')+
         (hint?'<div class="p">'+esc(hint)+'</div>':'')+'</div>';
   var defaultFmt=GCFile.isNative?'docx':'pdf';
-  var buttons='<button type="button" class="dl-open primary" data-static-export="'+esc(g.base)+'"'+
-    (g.org?' data-static-org="'+esc(g.org)+'"':'')+
-    ' data-static-fmt="'+defaultFmt+'">导出 PDF / Word / MD</button>';
+  var buttons=order.filter(function(f){return g.files[f];}).map(function(f){
+    var item=g.files[f]||{};
+    return '<button type="button" class="dl-open'+(f===defaultFmt?' primary':'')+'"'+
+      ' data-static-dl="'+esc(item.name||'')+'" data-static-size="'+(item.size||0)+'"'+
+      ' data-static-org="'+esc(g.org||'')+'" data-static-fmt="'+f+'">'+formatLabel(f)+'</button>';
+  }).join('');
   return '<div class="dl-item org-item full-book-item static-group-item">'+
     '<div class="dl-ic '+firstFmt+'">'+iconText+'</div>'+titleHtml+
     '<div class="dl-actions">'+buttons+'</div></div>';
@@ -2588,6 +2605,16 @@ function renderDownloads(){
   });
   Array.prototype.forEach.call($('dlList').querySelectorAll('[data-static-open]'),function(b){
     b.onclick=function(){ openStaticFile(b.dataset.staticOpen); };
+  });
+  Array.prototype.forEach.call($('dlList').querySelectorAll('[data-static-dl]'),function(b){
+    b.onclick=function(){
+      var fn=b.dataset.staticDl;
+      if(!fn){ toast('该成品缺少文件名','请重新同步后再试','!'); return; }
+      closeReader();
+      downloadStatic(fn,+b.dataset.staticSize||0,{
+        src:'离线全量成品（公文排版）',org:b.dataset.staticOrg||'',fmt:b.dataset.staticFmt||'',force:true
+      });
+    };
   });
   Array.prototype.forEach.call($('dlList').querySelectorAll('[data-static-gen-docx],[data-static-export]'),function(b){
     b.onclick=function(){
@@ -4584,8 +4611,10 @@ function doExport(ids,fmt,opts){
     var curVersionEl=$('modalBody')&&$('modalBody').querySelector('input[name="exVersion"]:checked');
     var curVersionVal=curVersionEl?curVersionEl.value:version;
     var curNotes=$('exNotes')?$('exNotes').checked:includeNotes;
-    var staticList=(opts.dynamic&&opts.org&&STATIC_FULL[opts.org])?STATIC_FULL[opts.org]:null;
-    var staticHit=staticList?staticList.filter(function(x){return x.fmt===S.fmt&&x.count===n;})[0]:null;
+    var fullOrg=(opts.org&&STATIC_FULL[opts.org])?opts.org:orgKeyForFull(list);
+    var staticList=fullOrg?STATIC_FULL[fullOrg]:null;
+    var staticHit=(staticList&&curVersionVal==='annotated'&&!curNotes)
+      ? staticList.filter(function(x){return x.fmt===S.fmt&&x.count===n;})[0] : null;
     // 整册（篇数与全库一致）无论标注版/原文版，直接下载离线成品：手机上逐篇重排必然卡死
     if(staticHit){
       closeModal();
