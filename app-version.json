@@ -1,13 +1,13 @@
 {
-  "versionCode": 23,
-  "versionName": "1.5.8",
+  "versionCode": 24,
+  "versionName": "1.5.9",
   "date": "2026-12-28",
-  "changelog": "修复更新地址、下载完整性、失效安装包重试、同版本误报，以及内置清单优先导致收不到新版的问题。",
-  "apkName": "guiding-cases-v1.5.8-code23.apk",
+  "changelog": "修复更新地址、下载完整性、失效安装包重试、同版本误报、内置清单优先，以及多更新源版本不一致时取旧清单的问题。",
+  "apkName": "guiding-cases-v1.5.9-code24.apk",
   "size": 37804476,
-  "sha256": "01280ead484ff851bf1e8cf40b232b34f064cae033b107dc6b98cccc53f69b5a",
-  "url": "https://aka.doubaocdn.com/s/ptlWMYzdI4",
-  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.8-code23/guiding-cases-v1.5.8-code23.apk",
-  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.8-code23/guiding-cases-v1.5.8-code23.apk",
+  "sha256": "0bbdef62b27a53d8dc3f22349119415292f7465f3e25da96fe87920fde87df89",
+  "url": "https://aka.doubaocdn.com/s/CU2EjiGgh0",
+  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.9-code24/guiding-cases-v1.5.9-code24.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.9-code24/guiding-cases-v1.5.9-code24.apk",
   "force": false
 }
