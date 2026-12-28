@@ -3955,6 +3955,26 @@ function setApkPill(title,meta,action,options){
 function hideApkPill(){
   var box=apkPill(); if(box) box.classList.remove('show');
 }
+function apkTargetOf(res){
+  if(!res || typeof res!=='object') return '';
+  return String(res.uri||res.path||res.file||res.localUri||'').trim();
+}
+function apkSizeOf(res){
+  var n=parseInt(res && (res.size||res.fileSize||res.length||res.contentLength),10);
+  return isFinite(n)&&n>0?n:0;
+}
+function hasInstallableApk(){
+  var target=apkTargetOf(apkUpdate.downloadResult);
+  if(!target) return false;
+  var size=apkSizeOf(apkUpdate.downloadResult);
+  // 正常 APK 至少有数 MB；0 表示原生未返回大小，不能据此误判，但也不能是明显错误页。
+  return size===0 || size>=1024*1024;
+}
+function markApkDownloadFailed(message){
+  apkUpdate.downloading=false;
+  apkUpdate.downloadResult=null;
+  setApkPill('下载失败',message||'安装包不完整，请重新下载','重新下载',{progress:false,closable:true});
+}
 function compareVersionName(a,b){
   var pa=String(a||'0').replace(/^v/i,'').split(/[._-]/).map(function(x){return parseInt(x,10)||0;});
   var pb=String(b||'0').replace(/^v/i,'').split(/[._-]/).map(function(x){return parseInt(x,10)||0;});
@@ -3968,9 +3988,18 @@ function compareVersionName(a,b){
 function isNewerAppVersion(info){
   if(!info) return false;
   var remoteCode=parseInt(info.versionCode,10)||0;
-  if(APP_BUILD_CODE>0 && remoteCode>0) return remoteCode>APP_BUILD_CODE;
-  if(remoteCode>0 && APP_BUILD_CODE===0 && isAndroidNative()) return true;
-  return compareVersionName(info.versionName,APP_BUILD_NAME)>0;
+  var localCode=parseInt(APP_BUILD_CODE,10)||0;
+  // 有明确构建号时只认构建号；禁止因为本地构建号缺失就把同版本/旧版本当更新。
+  if(localCode>0 && remoteCode>0) return remoteCode>localCode;
+  if(APP_BUILD_NAME && info.versionName){
+    var nameCmp=compareVersionName(info.versionName,APP_BUILD_NAME);
+    if(nameCmp!==0) return nameCmp>0;
+  }
+  // 仅旧壳且确实没有版本号、同时服务端显式允许兼容提示时，才走旧通道。
+  if(remoteCode>0 && localCode===0 && isAndroidNative() && info.allowUnknownBuild===true){
+    return true;
+  }
+  return false;
 }
 function fetchAppVersionInfo(){
   var index=0;
@@ -3999,9 +4028,16 @@ function startApkDownload(){
   var info=apkUpdate.info;
   if(!info){ toast('暂无可下载的安装包','请稍后重试或联系发布者','!'); return; }
   var url=info.url||info.apkUrl||info.fallbackUrl||info.githubUrl;
-  if(!url){ setApkPill('更新失败','更新清单中没有安装包地址','重试',{progress:false}); return; }
+  if(!url || !/^https?:\/\//i.test(url)){
+    apkUpdate.downloading=false;
+    apkUpdate.downloadResult=null;
+    setApkPill('更新失败','更新清单中的安装包地址无效','重新下载',{progress:false});
+    return;
+  }
   apkUpdate.downloading=true;
   apkUpdate.downloadResult=null;
+  apkUpdate.downloadedAt=0;
+  apkUpdate.installing=false;
   var fileName=apkFileName(info);
   setApkPill('正在下载新版本','准备中…','下载中',{progress:true,percent:0,disabled:true,closable:false});
   function onProgress(ev){
@@ -4016,15 +4052,25 @@ function startApkDownload(){
     }
   }
   function downloaded(res){
+    res=res||{};
+    var target=apkTargetOf(res);
+    var size=apkSizeOf(res);
+    if(!target){
+      markApkDownloadFailed('下载回调未返回安装包路径，请重新下载');
+      return;
+    }
+    if(size && size<1024*1024){
+      markApkDownloadFailed('安装包只有 '+formatBytes(size)+'，可能是错误页面或下载不完整');
+      return;
+    }
     apkUpdate.downloading=false;
-    apkUpdate.downloadResult=res||{};
+    apkUpdate.downloadResult=res;
+    apkUpdate.downloadedAt=Date.now();
     setApkPill('下载完成','点击“安装”，按系统提示完成覆盖升级','安装',
       {progress:true,percent:100,closable:true});
   }
   function failed(err){
-    apkUpdate.downloading=false;
-    setApkPill('下载失败',(err&&err.message)||'网络或存储空间异常','重试',
-      {progress:false,closable:true});
+    markApkDownloadFailed((err&&err.message)||'网络或存储空间异常');
   }
   try{
     if(GCFile && typeof GCFile.downloadApk==='function'){
@@ -4043,9 +4089,12 @@ function startApkDownload(){
 function installDownloadedApk(){
   if(apkUpdate.installing) return;
   var res=apkUpdate.downloadResult||{};
-  var target=res.uri||res.path||res.file;
-  if(!target){
-    setApkPill('安装包未找到','请重新下载后再安装','重试',{progress:false});
+  var target=apkTargetOf(res);
+  if(!target || !hasInstallableApk()){
+    apkUpdate.downloadResult=null;
+    apkUpdate.downloadedAt=0;
+    setApkPill('安装包未找到','安装文件可能已被清理，点击“重新下载”获取完整安装包','重新下载',
+      {progress:false,closable:true});
     return;
   }
   apkUpdate.installing=true;
@@ -4064,13 +4113,21 @@ function installDownloadedApk(){
     })
     .then(function(){
       apkUpdate.installing=false;
-      setApkPill('已调起系统安装器','安装完成后重新打开应用即可','安装中',
-        {progress:true,percent:100,disabled:true,closable:false});
+      setApkPill('请完成系统安装','若安装器未弹出，可再次点击“安装”；覆盖安装不会清除收藏和记录','安装',
+        {progress:false,closable:true});
     })
     .catch(function(err){
       apkUpdate.installing=false;
-      setApkPill('无法调起安装器',(err&&err.message)||'请检查“允许安装未知应用”权限','重试',
-        {progress:false,closable:true});
+      var msg=(err&&err.message)||'请检查“允许安装未知应用”权限';
+      var missing=/不存在|未找到|FileNotFound|No such file|文件已被|找不到文件/i.test(msg);
+      if(missing){
+        apkUpdate.downloadResult=null;
+        apkUpdate.downloadedAt=0;
+        setApkPill('安装包已失效','文件可能被系统清理，点击“重新下载”','重新下载',
+          {progress:false,closable:true});
+      }else{
+        setApkPill('无法调起安装器',msg,'重试安装',{progress:false,closable:true});
+      }
     });
 }
 function checkAppUpdate(silent){
@@ -4087,8 +4144,15 @@ function checkAppUpdate(silent){
       if(info.changelog) meta+=' · '+String(info.changelog).slice(0,42);
       setApkPill('发现新版本 '+latestName,meta,'立即更新',{progress:false,closable:true});
       clog('发现应用新版本：'+latestName+' ('+(info.versionCode||'?')+')');
-    }else if(!silent){
-      toast('当前已是最新版本',appVersionLabel()+' · 案例数据 '+S.articles.length+' 篇','✓');
+    }else{
+      // 已确认没有新版本时，不保留“发现新版本”的旧提示；
+      // 若已下载完整 APK 且尚未安装，则保留安装入口。
+      if(!apkUpdate.downloading && !apkUpdate.installing && !hasInstallableApk()){
+        hideApkPill();
+      }
+      if(!silent){
+        toast('当前已是最新版本',appVersionLabel()+' · 案例数据 '+S.articles.length+' 篇','✓');
+      }
     }
   }).catch(function(err){
     if(!silent) toast('版本检查失败',(err&&err.message)||'请稍后重试','!');
@@ -4200,8 +4264,11 @@ function bind(){
   $('uVer').onclick=checkAppVersion;
   $('apkAction').onclick=function(){
     if(apkUpdate.downloading || apkUpdate.installing) return;
-    if(apkUpdate.downloadResult) installDownloadedApk();
-    else startApkDownload();
+    if(hasInstallableApk()) installDownloadedApk();
+    else {
+      apkUpdate.downloadResult=null;
+      startApkDownload();
+    }
   };
   $('apkClose').onclick=function(){
     if(apkUpdate.downloading || apkUpdate.installing) return;
