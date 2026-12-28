@@ -1030,9 +1030,12 @@ html[data-theme="night"] .notif-ic.system{background:#3d3021;color:#f1cf9d}
 
 <div class="toast" id="toast"><div class="ta" id="toastIc">✓</div><div class="tb"><div class="tt" id="toastTt"></div><div class="td" id="toastTd"></div></div><button class="tx" id="toastX">×</button></div>
 <script>
-/* 首次安装、缓存被清空或缓存损坏时，同步加载随包发布的内置数据；
-   已有有效缓存的用户不重复下载 5MB 数据文件。 */
+/* 数据分两段加载，首屏只取索引：
+   data-index.js — 元信息 + 557 条列表字段（约 106KB gzip），同步加载，列表立即可用
+   data.js       — 全文正文（约 1.38MB gzip），浏览器端异步补，APP 端仍随包同步加载
+   已有有效缓存的用户不重复下载。 */
 (function(){
+  var isFile=location.protocol==='file:';
   var need=true;
   try{
     var raw=localStorage.getItem('gc_cases_sync_v1');
@@ -1044,9 +1047,26 @@ html[data-theme="night"] .notif-ic.system{background:#3d3021;color:#f1cf9d}
       if(need) localStorage.removeItem('gc_cases_sync_v1');
     }
   }catch(e){ need=true; }
-  if(need){
-    document.write('<script src="data.js?v=20261230fix"><\/script>');
+
+  if(isFile){
+    /* APP 内置：全文就在包内，同步加载，行为与旧版一致 */
+    if(need) document.write('<script src="data.js?v=20261230fix"><\/script>');
+    return;
   }
+
+  /* 网页版：索引先到先渲染 */
+  document.write('<script src="data-index.js?v=20261230idx"><\/script>');
+  window.__GC_NEED_FULL__=need;
+  if(!need) return;
+  var full=document.createElement('script');
+  full.src='data.js?v=20261230fix';
+  full.async=true;
+  full.onload=function(){
+    window.__GC_FULL_READY__=true;
+    if(window.__gcOnFullData) window.__gcOnFullData();
+  };
+  full.onerror=function(){ window.__GC_FULL_ERROR__=true; };
+  (document.head||document.documentElement).appendChild(full);
 })();
 </script>
 <script src="case-images.js?v=20261230fix"></script>

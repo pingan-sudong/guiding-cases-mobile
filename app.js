@@ -506,7 +506,7 @@ function isValidCaseCache(v){
 }
 var META = window.CASES_META || {};
 var DEFAULT_SOURCES = [{"name":"最高法 · 第50批指导性案例","url":"https://www.court.gov.cn/zixun/xiangqing/521161.html","kind":"article","enabled":true},{"name":"最高检 · 第64批指导性案例","url":"https://www.spp.gov.cn/spp/xwfbh/dxal/202611/t20261121_741571.shtml","kind":"article","enabled":true},{"name":"最高法 · 要闻栏目（自动发现文章）","url":"https://www.court.gov.cn/zixun/","kind":"column","enabled":false},{"name":"最高检 · 典型案例栏目（自动发现文章）","url":"https://www.spp.gov.cn/spp/xwfbh/dxal/","kind":"column","enabled":false}];
-var BUILTIN = window.CASES_DATA || [];
+var BUILTIN = window.CASES_DATA || window.CASES_INDEX || [];
 var APP_BUILD_NAME = String(
   window.GC_APP_BUILD_NAME ||
   (window.GCFile && GCFile.version) ||
@@ -924,6 +924,45 @@ function renderSelbar(){
 
 /* ---------- 收藏、批注、阅读进度 ---------- */
 function caseById(id){ return S.articles.filter(function(a){return a.id===id;})[0]||null; }
+/* ---------- 全文数据按需补载：网页首屏只取索引，正文文件异步补齐 ---------- */
+var FULL_READY = !!(window.CASES_DATA && window.CASES_DATA.length);
+var FULL_WAITERS = [];
+function hasBody(a){ return !!(a && a.paragraphs && a.paragraphs.length); }
+function needsFullData(){
+  if(FULL_READY) return false;
+  if(window.__GC_FULL_ERROR__) return false;
+  return !!window.__GC_NEED_FULL__;
+}
+function applyFullData(){
+  if(!window.CASES_DATA || !window.CASES_DATA.length) return;
+  FULL_READY = true;
+  var cur=S.articles;
+  if(!cur||!cur.length||!hasBody(cur[0])){
+    S.articles=window.CASES_DATA;
+    try{ recalcCauses(); }catch(e){}
+    try{ renderFilters(); }catch(e){}
+    try{ renderList(); }catch(e){}
+    try{ renderPager(); }catch(e){}
+  }
+  var waiters=FULL_WAITERS.splice(0);
+  waiters.forEach(function(fn){ try{ fn(); }catch(e){} });
+}
+window.__gcOnFullData=applyFullData;
+function ensureFullData(){
+  if(FULL_READY) return Promise.resolve();
+  if(ensureFullData.p) return ensureFullData.p;
+  ensureFullData.p=new Promise(function(resolve,reject){
+    var t0=Date.now();
+    var iv=setInterval(function(){
+      if(window.CASES_DATA&&window.CASES_DATA.length){
+        clearInterval(iv); applyFullData(); resolve(); return;
+      }
+      if(window.__GC_FULL_ERROR__){ clearInterval(iv); reject(new Error('全文数据加载失败')); return; }
+      if(Date.now()-t0>40000){ clearInterval(iv); reject(new Error('全文数据加载超时')); }
+    },120);
+  });
+  return ensureFullData.p;
+}
 function isFav(id){ return S.favs.some(function(x){return x.id===id;}); }
 function noteCountFor(id){ return S.notes.filter(function(n){return n.caseId===id;}).length; }
 function saveFavs(next){
@@ -1195,6 +1234,13 @@ function restoreReaderProgress(){
 function openReader(id){
   var a=caseById(id);
   if(!a){ toast('加载失败','未找到该篇案例','!'); return; }
+  if(!hasBody(a)&&needsFullData()){
+    toast('正在加载正文','首次阅读需要获取全文数据，请稍候','…');
+    ensureFullData().then(function(){ openReader(id); }).catch(function(err){
+      toast('正文加载失败',(err&&err.message)||'请检查网络后重试','!');
+    });
+    return;
+  }
   S.cur=a;
   filePreview={name:'',text:'',blob:null,markdown:false};
   setFilePreviewActions(false);
@@ -4167,6 +4213,14 @@ function exportOrg(org,fmt,opts){
     downloadStatic(st.file,st.size,{alias:alias,src:'离线全量成品（公文排版）',org:org,fmt:fmt,force:true});
     return;
   }
+  /* 需要逐篇重排的导出必须有正文；网页索引模式下先补载全文 */
+  if(!FULL_READY&&needsFullData()&&(!S.articles.length||!hasBody(S.articles[0]))){
+    toast('正在准备导出','首次逐篇导出需要获取全文，请稍候','…');
+    ensureFullData().then(function(){ exportOrg(org,fmt,opts); }).catch(function(err){
+      toast('导出准备失败',(err&&err.message)||'请检查网络后重试','!');
+    });
+    return;
+  }
   var title=opts.title||('导出'+display+' '+ids.length+' 篇');
   var regen=Object.assign({
     kind:'org',org:org,fmt:fmt,title:title,
@@ -4187,6 +4241,10 @@ function exportOrg(org,fmt,opts){
 }
 async function exportPdfBatches(ids,opts){
   opts=opts||{};
+  if(!FULL_READY&&needsFullData()){
+    toast('正在准备导出','首次逐篇导出需要获取全文，请稍候','…');
+    await ensureFullData().catch(function(err){ toast('导出准备失败',(err&&err.message)||'请检查网络后重试','!'); });
+  }
   var rawList=ids.map(function(id){ return S.articles.filter(function(x){return x.id===id;})[0]; }).filter(Boolean);
   var allList=prepareExportList(rawList,opts);
   if(!allList.length){ toast('没有可导出的案例','','!'); return; }
@@ -4481,6 +4539,14 @@ async function exportTextNativeOrBlob(content,name,meta,mime,blobType){
   }
 }
 function doExport(ids,fmt,opts){
+  opts=opts||{};
+  if(!FULL_READY&&needsFullData()&&(!S.articles.length||!hasBody(S.articles[0]))){
+    toast('正在准备导出','首次逐篇导出需要获取全文，请稍候','…');
+    ensureFullData().then(function(){ doExport(ids,fmt,opts); }).catch(function(err){
+      toast('导出准备失败',(err&&err.message)||'请检查网络后重试','!');
+    });
+    return;
+  }
   opts=opts||{};
   if(fmt==='csv') fmt='md';
   fmt=fmt||S.fmt||(GCFile.isNative?'docx':'pdf');
