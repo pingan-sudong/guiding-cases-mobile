@@ -1,13 +1,13 @@
 {
-  "versionCode": 26,
-  "versionName": "1.60",
+  "versionCode": 27,
+  "versionName": "1.61",
   "date": "2026-12-28",
-  "changelog": "修复应用内 APK 下载回调参数传递错误：此前可能在真实下载完成前误报未返回安装包路径。",
-  "apkName": "guiding-cases-v1.60-code26.apk",
-  "size": 37804476,
-  "sha256": "591e90dda89973cf06c6b3c39e0e0ceb0eb6d715ec75dbba4453aa853aad9dd5",
-  "url": "https://aka.doubaocdn.com/s/maimRXQJSc",
-  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.60-code26/guiding-cases-v1.60-code26.apk",
-  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.60-code26/guiding-cases-v1.60-code26.apk",
+  "changelog": "更新通道测试版本：验证新版本提示、真实下载进度、下载完成后进入安装。",
+  "apkName": "guiding-cases-v1.61-code27.apk",
+  "size": 37808572,
+  "sha256": "b6dea9c7cb2e5d62b9d989221f36f39542a1f84e2d6e45f6c3e45c3a6789ceb2",
+  "url": "https://aka.doubaocdn.com/s/Yu0F7LpvYR",
+  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.61-code27/guiding-cases-v1.61-code27.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.61-code27/guiding-cases-v1.61-code27.apk",
   "force": false
 }
