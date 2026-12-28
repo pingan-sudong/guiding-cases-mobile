@@ -13,12 +13,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'exports')
 PAGES = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(ROOT), '_pages')
 
-ORG = {'all': ('全部', 551), '最高法': ('最高法', 285), '最高检': ('最高检', 266)}
+ORG_LABEL = {'all': '全部', '最高法': '最高法', '最高检': '最高检'}
 FMT_LABEL = {'pdf': '公文排版全册 PDF', 'docx': '公文排版全册 Word', 'md': '全册 Markdown'}
 
 
 def main():
     man = json.load(open(os.path.join(SRC, 'manifest.json'), encoding='utf-8'))
+    counts = man.get('counts') or {}
+    ORG = {k: (ORG_LABEL[k], counts.get(k, 0)) for k in ('all', '最高法', '最高检')}
     # 1) 复制成品 + 清单
     dst = os.path.join(PAGES, 'exports')
     os.makedirs(dst, exist_ok=True)
