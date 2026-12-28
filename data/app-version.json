@@ -3,8 +3,8 @@
   "versionName": "1.5.4",
   "date": "2026-12-28",
   "changelog": "案例数据更新至551条；公文导出支持仿宋字体；自动迁移旧版收藏；优化下载与更新通道。",
-  "url": "https://aka.doubaocdn.com/s/ak6PwWohxS",
-  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.4-code19/guiding-cases-v1.5.4-code19.apk",
+  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.4-code19/guiding-cases-v1.5.4-code19.apk",
+  "fallbackUrl": "https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases-mobile@master/%E6%8C%87%E5%AF%BC%E6%80%A7%E6%A1%88%E4%BE%8B%E5%BA%93.apk",
   "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.4-code19/guiding-cases-v1.5.4-code19.apk",
   "force": false
 }
