@@ -1,13 +1,13 @@
 {
-  "versionCode": 30,
-  "versionName": "1.63",
+  "versionCode": 31,
+  "versionName": "1.64",
   "date": "2026-12-28",
-  "changelog": "案例数据更新至551条；修复弱网或更新源超时时应用内版本检查长时间停留在检查中的问题，每个更新源最多等待10秒并自动尝试备用来源；公文导出支持仿宋字体；自动迁移旧版收藏；优化下载与更新通道。",
-  "apkName": "guiding-cases-v1.63-code30.apk",
-  "size": 37808572,
-  "sha256": "ea077b6f083e78eae911f6d8ae206af9a6ae277bd30644a442ece9830ae8575f",
-  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.63-code30/guiding-cases-v1.63-code30.apk",
-  "fallbackUrl": "https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases-mobile@master/%E6%8C%87%E5%AF%BC%E6%80%A7%E6%A1%88%E4%BE%8B%E5%BA%93.apk",
-  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.63-code30/guiding-cases-v1.63-code30.apk",
+  "changelog": "统一导出智能排版：每篇案例另起一页，标题、案号、发布信息与首个小节保持同页；小节标题加粗，官方原文移至篇末，并清理重复标题、来源和元信息行；同步优化更新通知、弱网超时和下载状态。",
+  "apkName": "guiding-cases-v1.64-code31.apk",
+  "size": 37816764,
+  "sha256": "bea4e7d4691ebcb59fafaf8aa479cb6c03825470e2b0805e911e41bb759b3922",
+  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code31/guiding-cases-v1.64-code31.apk",
+  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code31/guiding-cases-v1.64-code31.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code31/guiding-cases-v1.64-code31.apk",
   "force": false
 }
