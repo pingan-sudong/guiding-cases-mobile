@@ -1938,9 +1938,12 @@ function downloadStatic(fn,size,opts){
   }
   /* 手机端：一律先取成 Blob 再走“保存/分享”面板（WebView 里 a[download] 常被忽略，点了没反应）；
      桌面端：PDF 与大文件仍直接交给浏览器下载器，省一次内存拷贝。 */
+  /* 浏览器里下载成品：直接交给浏览器下载器，不要整包 fetch 成 Blob 再转存。
+     1.5MB 的 Word、4.7MB 的 MD 在手机上 fetch+Blob 要几秒到十几秒，且吃内存；
+     只有微信内置浏览器（忽略 a[download]）才需要 Blob 走分享面板。 */
   var isMobileUA=/Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent||'');
   var bigFile=(size&&size>5*1024*1024)||/\.pdf$/i.test(fn);
-  if(opts.direct||!window.fetch||(!isMobileUA&&bigFile)){
+  if(opts.direct||!window.fetch||!inWechat()){
     fallbackBrowserDownloadUrl(abs,alias);
     patchDlRecord(alias,{status:'browser'});
     toast('已开始下载',alias+' · 保存到手机「下载」文件夹；如未弹出，请用系统浏览器打开','✓');
@@ -2298,6 +2301,19 @@ function findCasesForStaticMD(mdText){
   });
   return {ids:ids,matched:Object.keys(matchedLabels).length,headings:headingCount};
 }
+/* 按 组织+格式+篇数 找整册成品；org 为空时全组搜索 */
+function staticSnapshotFor(org,fmt,count){
+  if(!count) return null;
+  var all=window.STATIC_FULL||{};
+  var groups=org?[org]:Object.keys(all);
+  for(var g=0;g<groups.length;g++){
+    var arr=all[groups[g]]||[];
+    for(var i=0;i<arr.length;i++){
+      if(arr[i].fmt===fmt&&Number(arr[i].count)===Number(count)) return {snap:arr[i],org:groups[g]};
+    }
+  }
+  return null;
+}
 async function generateStaticWord(base,org,fmt){
   fmt=fmt||S.fmt||(GCFile.isNative?'docx':'pdf');
   if(fmt==='csv') fmt='md';
@@ -2308,6 +2324,16 @@ async function generateStaticWord(base,org,fmt){
   function start(ids,sourceLabel){
     if(!ids||!ids.length){
       toast('未能匹配该批次的案例','可在案例列表勾选后，用上方“生成并下载”导出','!');
+      return;
+    }
+    /* 篇数与该格式的整册成品完全一致时，直接下成品，不再让浏览器重排 */
+    var snapHit=staticSnapshotFor(org||'',fmt,ids.length);
+    if(snapHit){
+      var stAlias=ensureFileExt(sanitizeFileName(base,base),fmt);
+      toast('已直接用整册成品',''+ids.length+' 篇已内置公文排版成品，无需本机重排','✓');
+      downloadStatic(snapHit.snap.file,snapHit.snap.size,{
+        alias:stAlias,src:'离线全量成品（公文排版）',org:snapHit.org,fmt:fmt,force:true
+      });
       return;
     }
     var regen={
@@ -4447,6 +4473,17 @@ function doExport(ids,fmt,opts){
   if(!S.exportIds.length){ toast('请先勾选案例','或在阅读页点「导出本条」','!'); return; }
   var byId={};
   S.articles.forEach(function(a){ byId[a.id]=a; });
+  if(S.exportIds.length>150&&!opts._bigHinted){
+    var bigSnap=staticSnapshotFor(opts.org||'',fmt,S.exportIds.length);
+    if(bigSnap){
+      opts._bigHinted=true;
+    }else{
+      opts._bigHinted=true;
+      setTimeout(function(){
+        toast('篇数较多，本机现场排版',''+S.exportIds.length+' 篇约需数分钟，可先去下方「固定版本」直下整册','…');
+      },0);
+    }
+  }
   var missing=S.exportIds.filter(function(id){ return !byId[id]; });
   if(missing.length){
     clog('导出中止：缺少 '+missing.length+' 个案例 ID：'+missing.slice(0,10).join('、'));
