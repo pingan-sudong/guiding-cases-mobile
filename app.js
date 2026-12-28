@@ -4002,23 +4002,29 @@ function isNewerAppVersion(info){
   }
   return false;
 }
+function compareRemoteAppVersion(a,b){
+  var ac=parseInt(a&&a.versionCode,10)||0;
+  var bc=parseInt(b&&b.versionCode,10)||0;
+  if(ac!==bc) return ac-bc;
+  return compareVersionName(a&&a.versionName,b&&b.versionName);
+}
 function fetchAppVersionInfo(){
-  var index=0;
-  function next(){
-    if(index>=APP_VERSION_URLS.length){
-      return Promise.reject(new Error('更新清单不可用，请检查网络或稍后重试'));
-    }
-    var url=APP_VERSION_URLS[index++];
-    return httpGet(url+(url.indexOf('?')>=0?'&':'?')+'_t='+Date.now()).then(function(text){
-      var info=JSON.parse(text);
-      if(!info || (!info.versionCode && !info.versionName)) throw new Error('更新清单格式错误');
-      return info;
-    }).catch(function(err){
-      if(index>=APP_VERSION_URLS.length) throw err;
-      return next();
-    });
-  }
-  return next();
+  var stamp=Date.now();
+  var requests=APP_VERSION_URLS.map(function(url){
+    return httpGet(url+(url.indexOf('?')>=0?'&':'?')+'_t='+stamp)
+      .then(function(text){
+        var info=JSON.parse(text);
+        if(!info || (!info.versionCode && !info.versionName)) return null;
+        return info;
+      })
+      .catch(function(){ return null; });
+  });
+  return Promise.all(requests).then(function(list){
+    var valid=list.filter(Boolean);
+    if(!valid.length) throw new Error('更新清单不可用，请检查网络或稍后重试');
+    valid.sort(function(a,b){ return compareRemoteAppVersion(b,a); });
+    return valid[0];
+  });
 }
 function apkFileName(info){
   var name=info.apkName || ('指导性案例库_v'+(info.versionName||'latest')+'_code'+(info.versionCode||'0')+'.apk');
