@@ -507,6 +507,11 @@ function isValidCaseCache(v){
 var META = window.CASES_META || {};
 var DEFAULT_SOURCES = [{"name":"最高法 · 第50批指导性案例","url":"https://www.court.gov.cn/zixun/xiangqing/521161.html","kind":"article","enabled":true},{"name":"最高检 · 第64批指导性案例","url":"https://www.spp.gov.cn/spp/xwfbh/dxal/202611/t20261121_741571.shtml","kind":"article","enabled":true},{"name":"最高法 · 要闻栏目（自动发现文章）","url":"https://www.court.gov.cn/zixun/","kind":"column","enabled":false},{"name":"最高检 · 典型案例栏目（自动发现文章）","url":"https://www.spp.gov.cn/spp/xwfbh/dxal/","kind":"column","enabled":false}];
 var BUILTIN = window.CASES_DATA || window.CASES_INDEX || [];
+/* 兜底：索引文件缺失或加载失败时（CDN 未同步、被拦截），退回同步加载全文，避免列表空白 */
+if(!BUILTIN.length && location.protocol!=='file:'){
+  try{ document.write('<script src="data.js?v=20261230idx2"><\/script>'); }catch(e){}
+  BUILTIN = window.CASES_DATA || [];
+}
 var APP_BUILD_NAME = String(
   window.GC_APP_BUILD_NAME ||
   (window.GCFile && GCFile.version) ||
