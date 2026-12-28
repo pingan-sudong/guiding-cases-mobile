@@ -669,15 +669,8 @@ function handleNotificationClick(id){
   }
 }
 function syncExportNotification(){
-  var e=S.state.last_export;
-  if(!e) return;
-  var q=e.qa||{};
-  var id='auto-export:'+(e.time||'')+':'+(e.count||0);
-  var body=(e.time||'').slice(5)+' · '+(q.summary||(q.pages?('约 '+q.pages+' 页'):'可在“下载”中查看导出记录'));
-  addNotification({
-    id:id,type:'export',title:'已自动摘录 '+e.count+' 篇并导出',body:body,time:e.time||nowStr(),
-    action:{tab:'downloads',kind:'downloads',target:'fixed'},actionLabel:'查看下载'
-  });
+  /* 不再生成“新增案例自动摘录/自动导出”通知；导出仅由用户手动发起。 */
+  return;
 }
 function addDataUpdateNotification(r,from){
   if(!r||!(r.added>0)) return;
@@ -1962,8 +1955,8 @@ function renderDynamicExport(){
     {key:'最高法',short:'最高人民法院',desc:'按当前同步数据实时生成'},
     {key:'最高检',short:'最高人民检察院',desc:'按当前同步数据实时生成'}
   ];
-  return '<div class="card-sec"><div class="sec-h">动态全量导出 · 新增案例同步后自动包含</div>'+
-    '<div style="padding:0 16px 8px" class="dl-note">不使用固定篇数文件。每次导出均读取本机已同步的最新案例；若官网有新批次，请先在“更新”页同步。网页 PDF 由前端直接生成并使用系统中文字体；长篇会分批下载，Word 生成为本地标准 DOCX。</div>'+
+  return '<div class="card-sec"><div class="sec-h">动态全量导出 · 手动导出当前已同步案例</div>'+
+    '<div style="padding:0 16px 8px" class="dl-note">不使用固定篇数文件，也不会在新增案例同步后自动导出。每次导出均读取本机已同步的最新案例；若官网有新批次，请先在“更新”页同步，再手动生成。网页 PDF 由前端直接生成并使用系统中文字体；长篇会分批下载，Word 生成为本地标准 DOCX。</div>'+
     orgs.map(function(o){
       var n=orgExportIds(o.key).length;
       var icon=o.key==='最高检'?'检':o.key==='最高法'?'法':'全';
@@ -2127,22 +2120,36 @@ function staticGroupCard(g,opts){
 function normalizeCaseTitle(s){
   return String(s||'').replace(/\s+/g,'');
 }
+function parseStaticCaseHeading(line){
+  var m=String(line||'').match(/^##\s+(?:\d+[.、]\s*)?(.+?)\s*$/);
+  if(!m) return null;
+  var raw=m[1].trim();
+  var colonMatch=raw.match(/^(.*?号)\s*[:：]\s*(.+)$/);
+  if(colonMatch) return {label:colonMatch[1].trim(),title:colonMatch[2].trim()};
+  var parts=raw.split(/\u3000+/).map(function(x){return x.trim();}).filter(Boolean);
+  if(parts.length>=2) return {label:parts[0],title:parts.slice(1).join('\u3000').trim()};
+  var labelOnly=raw.match(/^(.*?号)(?:\s*[:：].*)?$/);
+  return labelOnly?{label:labelOnly[1].trim(),title:''}:{label:'',title:raw};
+}
 function findCasesForStaticMD(mdText){
-  var ids=[], seen={};
+  var ids=[], seen={}, matchedLabels={};
   var lines=String(mdText||'').split(/\r?\n/);
   lines.forEach(function(line){
-    var m=line.match(/^##\s+(?:\d+[.、]\s*)?(.+?)\s*$/);
-    if(!m) return;
-    var parts=m[1].split(/\u3000+/).map(function(x){return x.trim();}).filter(Boolean);
-    var label=parts[0]||'';
-    var title=parts.slice(1).join('\u3000').trim();
+    var heading=parseStaticCaseHeading(line);
+    if(!heading||!heading.label) return;
+    var label=heading.label;
+    var title=heading.title;
     var a=S.articles.filter(function(x){
       return x.label===label && (!title||normalizeCaseTitle(x.title)===normalizeCaseTitle(title));
     })[0];
     if(!a) a=S.articles.filter(function(x){return x.label===label;})[0];
-    if(a&&!seen[a.id]){ seen[a.id]=true; ids.push(a.id); }
+    if(a&&!seen[a.id]){
+      seen[a.id]=true;
+      matchedLabels[label]=true;
+      ids.push(a.id);
+    }
   });
-  return ids;
+  return {ids:ids,matched:Object.keys(matchedLabels).length};
 }
 function generateStaticWord(base,org){
   var mdName=base+'.md';
@@ -2175,9 +2182,12 @@ function generateStaticWord(base,org){
     if(!r.ok) throw new Error('HTTP '+r.status);
     return r.text();
   }).then(function(text){
-    start(findCasesForStaticMD(text));
-  }).catch(function(){
-    toast('批次目录读取失败','请确认网络可访问 exports 目录，或勾选案例后导出','!');
+    var matched=findCasesForStaticMD(text);
+    if(!matched.ids.length) throw new Error('no static cases matched');
+    start(matched.ids);
+  }).catch(function(err){
+    console.warn('generate static word failed',err);
+    toast('批次目录读取失败','请确认网络可访问 exports 目录；也可勾选案例后导出 Word','!');
   });
 }
 function historyGroupKey(x){
