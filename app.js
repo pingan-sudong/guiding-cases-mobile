@@ -553,6 +553,13 @@ var DEFAULT_EXPORTS = [
   {name:'最高人民检察院指导性案例全册.docx', file:'最高人民检察院指导性案例全册.docx', size:792418, org:'最高检', fmt:'docx', src:'公文排版全册 Word'},
   {name:'最高人民检察院指导性案例全册.md', file:'最高人民检察院指导性案例全册.md', size:2368519, org:'最高检', fmt:'md', src:'全册 Markdown'}
 ];
+
+/* 离线公文排版成品：整册导出直接下载，手机上不再逐篇重排 */
+var STATIC_FULL = {
+      'all':   [{fmt:'pdf',file:'全部指导性案例.pdf',size:5696330,count:551},{fmt:'docx',file:'全部指导性案例.docx',size:1552136,count:551},{fmt:'md',file:'全部指导性案例.md',size:4708070,count:551}],
+      '最高法':[{fmt:'pdf',file:'最高人民法院指导性案例全册.pdf',size:3229467,count:285},{fmt:'docx',file:'最高人民法院指导性案例全册.docx',size:798239,count:285},{fmt:'md',file:'最高人民法院指导性案例全册.md',size:2339818,count:285}],
+      '最高检':[{fmt:'pdf',file:'最高人民检察院指导性案例全册.pdf',size:3273814,count:266},{fmt:'docx',file:'最高人民检察院指导性案例全册.docx',size:792418,count:266},{fmt:'md',file:'最高人民检察院指导性案例全册.md',size:2368519,count:266}]
+    };
 var CACHE_KEY='gc_cases_sync_v1', SYNC_TIME_KEY='gc_sync_time_v1', BUILD_KEY='gc_data_build_v1';
 var LOG_KEY='gc_client_log_v1', EXPORT_SOURCE_KEY='gc_export_source_v1', DL_KEY='gc_dl_history_v1';
 var NOTIF_KEY='gc_notifications_v1', APK_SEEN_PREFIX='gc_apk_seen_v1_';
@@ -4080,6 +4087,14 @@ function exportOrg(org,fmt,opts){
     if(fmt==='pdf') prefix=prefix+'_PDF版';
     if(fmt==='md') prefix=prefix+'_Markdown版';
   }
+  /* 整册（篇数与全库一致）直接给离线成品：手机端逐篇重排 551 篇必然卡死 */
+  var st=(STATIC_FULL[org]||[]).filter(function(x){return x.fmt===fmt&&x.count===ids.length;})[0];
+  if(st&&!opts.forceDynamic){
+    var alias=ensureFileExt(sanitizeFileName(stripExt(opts.nameBase||'')||prefix,prefix),fmt);
+    toast('开始下载全量成品',ids.length+' 篇 · 公文排版 · 无需本机重排','✓');
+    downloadStatic(st.file,st.size,{alias:alias,src:'离线全量成品（公文排版）',org:org,fmt:fmt,force:true});
+    return;
+  }
   var title=opts.title||('导出'+display+' '+ids.length+' 篇');
   var regen=Object.assign({
     kind:'org',org:org,fmt:fmt,title:title,
@@ -4561,11 +4576,7 @@ function doExport(ids,fmt,opts){
     var exBtn=$('exGo');
     if(exBtn.disabled) return;
     // 整册全量标准导出：直接下载已校验的静态成品（公文排版），绕开手机端逐篇重排 5MB 导致的卡顿/空文档
-    var STATIC_FULL = {
-      'all':   [{fmt:'pdf',file:'全部指导性案例.pdf',size:5696330,count:551},{fmt:'docx',file:'全部指导性案例.docx',size:1552136,count:551},{fmt:'md',file:'全部指导性案例.md',size:4708070,count:551}],
-      '最高法':[{fmt:'pdf',file:'最高人民法院指导性案例全册.pdf',size:3229467,count:285},{fmt:'docx',file:'最高人民法院指导性案例全册.docx',size:798239,count:285},{fmt:'md',file:'最高人民法院指导性案例全册.md',size:2339818,count:285}],
-      '最高检':[{fmt:'pdf',file:'最高人民检察院指导性案例全册.pdf',size:3273814,count:266},{fmt:'docx',file:'最高人民检察院指导性案例全册.docx',size:792418,count:266},{fmt:'md',file:'最高人民检察院指导性案例全册.md',size:2368519,count:266}]
-    };
+
     var curVersionEl=$('modalBody')&&$('modalBody').querySelector('input[name="exVersion"]:checked');
     var curVersionVal=curVersionEl?curVersionEl.value:version;
     var curNotes=$('exNotes')?$('exNotes').checked:includeNotes;
