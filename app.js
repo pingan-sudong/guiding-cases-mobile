@@ -188,7 +188,7 @@ var GCFile = (function(){
     });
   }
   async function invoke(method, args, timeout, forcedId){
-    var b=await waitForNative(method, timeout===0?3000:Math.min(Math.max(timeout||30000,3000),300000));
+    var b=await waitForNative(method, timeout===0?3000:Math.min(Math.max(timeout||30000,3000),600000));
     var summary=argSummary(args);
     return new Promise(function(resolve,reject){
       if(!b || typeof b[method]!=='function'){
@@ -277,6 +277,19 @@ var GCFile = (function(){
     else if(m==='downloadAll') p=invoke('downloadAll',[name,url],0,id);
     else return Promise.reject(new Error('下载接口不可用'));
     p.downloadId=id;
+    return p;
+  }
+  function downloadApk(url,name,onProgress){
+    var m=hasMethod('downloadApk');
+    if(!m) return Promise.reject(new Error('当前安卓版本不支持应用内 APK 下载'));
+    var id='gcapk_'+(++seq)+'_'+Date.now().toString(36);
+    window.__gcApkProgress=function(cbId,payload){
+      if(cbId!==id||!onProgress) return;
+      try{ onProgress(typeof payload==='string'?JSON.parse(payload):payload); }catch(e){}
+    };
+    var p=invoke('downloadApk',[url,name||'update.apk','application/vnd.android.package-archive',id],600000,id);
+    var cleanup=function(){ try{ delete window.__gcApkProgress; }catch(e){ window.__gcApkProgress=undefined; } };
+    p.then(cleanup,cleanup);
     return p;
   }
   function cancelDownload(id){
@@ -378,7 +391,7 @@ var GCFile = (function(){
     get isNative(){ return !!native(); },
     ready:waitForNative,
     hasMethod:hasMethod, mimeFor:mimeOf, isText:isTextMime,
-    saveText:saveText, saveBase64:saveBase64, saveBlob:saveBlob, saveUrl:saveUrl, cancelDownload:cancelDownload,
+    saveText:saveText, saveBase64:saveBase64, saveBlob:saveBlob, saveUrl:saveUrl, downloadApk:downloadApk, cancelDownload:cancelDownload,
     open:open, readText:readText, share:share, generatePdf:generatePdf,
     generateDocx:generateDocx, generateDocxFromCache:generateDocxFromCache,
     writeCacheChunk:writeCacheChunk, saveCacheAs:saveCacheAs,
@@ -400,6 +413,41 @@ function isValidCaseCache(v){
 }
 var META = window.CASES_META || {};
 var BUILTIN = window.CASES_DATA || [];
+var APP_BUILD_NAME = String(
+  window.GC_APP_BUILD_NAME ||
+  (window.GCFile && GCFile.version) ||
+  META.appVersion ||
+  ''
+);
+var APP_BUILD_CODE = parseInt(
+  window.GC_APP_BUILD_CODE ||
+  window.GC_APP_VERSION_CODE ||
+  META.appVersionCode ||
+  '0',
+  10
+) || 0;
+function isAndroidNative(){
+  if(!window.GCFile) return false;
+  var value=GCFile.isNative;
+  if(typeof value==='function'){
+    try{ return !!value.call(GCFile); }catch(e){ return false; }
+  }
+  return !!value;
+}
+function appVersionLabel(){
+  if (APP_BUILD_NAME) {
+    return 'v' + APP_BUILD_NAME + (APP_BUILD_CODE ? ' (' + APP_BUILD_CODE + ')' : '');
+  }
+  return isAndroidNative() ? '安卓版' : '网页版';
+}
+function formatBytes(bytes){
+  bytes = Number(bytes) || 0;
+  if (bytes < 1024) return bytes + ' B';
+  var units = ['KB','MB','GB'];
+  var value = bytes / 1024, i = 0;
+  while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
+  return value.toFixed(value >= 100 ? 0 : 1) + ' ' + units[i];
+}
 var DEFAULT_EXPORTS = [
   {name:'全部指导性案例.pdf', file:'全部指导性案例.pdf', size:14411881, main:true, org:'全部', fmt:'pdf', src:'离线全量 PDF'},
   {name:'全部指导性案例.md', file:'全部指导性案例.md', size:4881180, main:true, org:'全部', fmt:'md', src:'离线全量 Markdown'},
@@ -416,7 +464,7 @@ if(!isValidCaseCache(cachedCases)){
 var FAV_KEY='gc_favorites_v1', NOTE_KEY='gc_notes_v1', PROGRESS_KEY='gc_read_progress_v1';
 var S = {
   articles: cachedCases || BUILTIN,
-  state:{ version:META.version||'1.0.0', data_build:LS.get(BUILD_KEY, null)||META.build||'—',
+  state:{ version:META.version||'', data_build:LS.get(BUILD_KEY, null)||META.build||'—',
           last_sync:LS.get(SYNC_TIME_KEY, META.last_sync||''), auto_check:LS.get('gc_auto',true),
           last_export:META.last_export||null },
   sources:META.sources||[], exports:(META.exports&&META.exports.length?META.exports:DEFAULT_EXPORTS),
@@ -468,7 +516,13 @@ function dlStatic(fn){
 /* ---------- 首屏渲染（本地缓存秒开，动态拉取随后覆盖） ---------- */
 function refresh(){
   $('count').textContent=S.articles.length;
-  $('verBadge').textContent='v'+(S.state.version||'1.0.0');
+  $('verBadge').textContent=appVersionLabel();
+  var appDesc=$('appUpDesc');
+  if(appDesc){
+    appDesc.textContent=isAndroidNative()
+      ? '应用内检查更新、下载进度与安装；案例数据版本：'+(S.state.data_build||'—')
+      : '网页版可下载安卓 APK；安卓端支持应用内更新。案例数据版本：'+(S.state.data_build||'—');
+  }
   $('autoToggleSet').classList.toggle('on',!!S.state.auto_check);
   $('autoDesc').textContent='自动检查、诊断日志与缓存管理';
   $('dataUpDesc').textContent='直连官网公开数据源 · 共 '+S.articles.length+' 篇 · 上次同步 '+(S.state.last_sync||'').slice(5);
@@ -3872,13 +3926,178 @@ function showBootLoading(msg){
   $('list').innerHTML='<div class="empty"><div class="ico">⏳</div><p>'+esc(msg)+'</p><p>正在从最高人民法院 / 最高人民检察院官网拉取全部指导性案例</p></div>';
   $('pager').innerHTML='';
 }
-function checkAppVersion(){
-  openModal('<div class="m-ic">v</div><h3>版本检查</h3>'+
-    '<p class="sub">当前网页版 v'+(S.state.version||'1.0.0')+' · 即开即用，无需安装更新</p>'+
-    '<div class="log-box">数据版本：'+esc(S.state.data_build||'—')+'\n案例总数：'+S.articles.length+' 篇\n上次同步：'+esc(S.state.last_sync||'—')+'\n数据源：前端直连官网（无后端中转）</div>'+
-    '<div class="m-actions"><button class="go" id="verOk">知道了</button></div>');
-  $('verOk').onclick=closeModal;
+var APP_VERSION_URLS=[
+  'app-version.json',
+  'https://pingan-sudong.github.io/guiding-cases-mobile/app-version.json',
+  'https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases-mobile@master/app-version.json',
+  'https://raw.githubusercontent.com/pingan-sudong/guiding-cases-mobile/master/app-version.json'
+];
+var apkUpdate={info:null,downloadResult:null,checking:false,downloading:false,installing:false};
+function apkPill(){ return $('apkPill'); }
+function setApkPill(title,meta,action,options){
+  options=options||{};
+  var box=apkPill(); if(!box) return;
+  box.classList.add('show');
+  box.classList.toggle('has-progress',!!options.progress);
+  $('apkTitle').textContent=title||'';
+  $('apkMeta').textContent=meta||'';
+  var btn=$('apkAction');
+  btn.textContent=action||'';
+  btn.style.display=action?'':'none';
+  btn.disabled=!!options.disabled;
+  var progress=$('apkProgress');
+  progress.classList.toggle('on',!!options.progress);
+  var bar=$('apkBar');
+  bar.style.width=(Math.max(0,Math.min(100,Number(options.percent)||0)))+'%';
+  bar.classList.toggle('indeterminate',!!options.indeterminate);
+  $('apkClose').style.display=options.closable===false?'none':'';
 }
+function hideApkPill(){
+  var box=apkPill(); if(box) box.classList.remove('show');
+}
+function compareVersionName(a,b){
+  var pa=String(a||'0').replace(/^v/i,'').split(/[._-]/).map(function(x){return parseInt(x,10)||0;});
+  var pb=String(b||'0').replace(/^v/i,'').split(/[._-]/).map(function(x){return parseInt(x,10)||0;});
+  var len=Math.max(pa.length,pb.length);
+  for(var i=0;i<len;i++){
+    var da=pa[i]||0, db=pb[i]||0;
+    if(da!==db) return da>db?1:-1;
+  }
+  return 0;
+}
+function isNewerAppVersion(info){
+  if(!info) return false;
+  var remoteCode=parseInt(info.versionCode,10)||0;
+  if(APP_BUILD_CODE>0 && remoteCode>0) return remoteCode>APP_BUILD_CODE;
+  if(remoteCode>0 && APP_BUILD_CODE===0 && isAndroidNative()) return true;
+  return compareVersionName(info.versionName,APP_BUILD_NAME)>0;
+}
+function fetchAppVersionInfo(){
+  var index=0;
+  function next(){
+    if(index>=APP_VERSION_URLS.length){
+      return Promise.reject(new Error('更新清单不可用，请检查网络或稍后重试'));
+    }
+    var url=APP_VERSION_URLS[index++];
+    return httpGet(url+(url.indexOf('?')>=0?'&':'?')+'_t='+Date.now()).then(function(text){
+      var info=JSON.parse(text);
+      if(!info || (!info.versionCode && !info.versionName)) throw new Error('更新清单格式错误');
+      return info;
+    }).catch(function(err){
+      if(index>=APP_VERSION_URLS.length) throw err;
+      return next();
+    });
+  }
+  return next();
+}
+function apkFileName(info){
+  var name=info.apkName || ('指导性案例库_v'+(info.versionName||'latest')+'_code'+(info.versionCode||'0')+'.apk');
+  return /\.apk$/i.test(name)?name:name+'.apk';
+}
+function startApkDownload(){
+  if(apkUpdate.downloading) return;
+  var info=apkUpdate.info;
+  if(!info){ toast('暂无可下载的安装包','请稍后重试或联系发布者','!'); return; }
+  var url=info.url||info.apkUrl||info.fallbackUrl||info.githubUrl;
+  if(!url){ setApkPill('更新失败','更新清单中没有安装包地址','重试',{progress:false}); return; }
+  apkUpdate.downloading=true;
+  apkUpdate.downloadResult=null;
+  var fileName=apkFileName(info);
+  setApkPill('正在下载新版本','准备中…','下载中',{progress:true,percent:0,disabled:true,closable:false});
+  function onProgress(ev){
+    var pct=ev && ev.percent;
+    if(pct===null || pct===undefined || pct<0){
+      setApkPill('正在下载新版本',formatBytes(ev&&ev.copied)+' · 已下载','下载中',
+        {progress:true,indeterminate:true,disabled:true,closable:false});
+    }else{
+      var text=Math.round(pct)+'%';
+      if(ev.total) text+=' · '+formatBytes(ev.copied)+' / '+formatBytes(ev.total);
+      setApkPill('正在下载新版本',text,'下载中',{progress:true,percent:pct,disabled:true,closable:false});
+    }
+  }
+  function downloaded(res){
+    apkUpdate.downloading=false;
+    apkUpdate.downloadResult=res||{};
+    setApkPill('下载完成','点击“安装”，按系统提示完成覆盖升级','安装',
+      {progress:true,percent:100,closable:true});
+  }
+  function failed(err){
+    apkUpdate.downloading=false;
+    setApkPill('下载失败',(err&&err.message)||'网络或存储空间异常','重试',
+      {progress:false,closable:true});
+  }
+  try{
+    if(GCFile && typeof GCFile.downloadApk==='function'){
+      GCFile.downloadApk(url,fileName,onProgress).then(downloaded,failed);
+    }else if(GCFile && typeof GCFile.saveUrl==='function'){
+      setApkPill('正在下载新版本','当前版本未返回下载百分比，请等待完成','下载中',
+        {progress:true,indeterminate:true,disabled:true,closable:false});
+      GCFile.saveUrl(url,fileName,'application/vnd.android.package-archive').then(downloaded,failed);
+    }else{
+      window.open(url,'_blank');
+      apkUpdate.downloading=false;
+      setApkPill('已打开下载页面','下载完成后请在系统下载管理中安装','前往下载',{progress:false});
+    }
+  }catch(e){ failed(e); }
+}
+function installDownloadedApk(){
+  if(apkUpdate.installing) return;
+  var res=apkUpdate.downloadResult||{};
+  var target=res.uri||res.path||res.file;
+  if(!target){
+    setApkPill('安装包未找到','请重新下载后再安装','重试',{progress:false});
+    return;
+  }
+  apkUpdate.installing=true;
+  setApkPill('正在调起安装器','请在系统弹窗中确认安装，覆盖旧版不会清除数据','安装中',
+    {progress:true,percent:100,disabled:true,closable:false});
+  var mime='application/vnd.android.package-archive';
+  var name=apkFileName(apkUpdate.info||{});
+  Promise.resolve()
+    .then(function(){
+      if(GCFile && typeof GCFile.open==='function') return GCFile.open(target,mime,name);
+      if(window.AndroidDownload && typeof window.AndroidDownload.installApk==='function'){
+        return window.AndroidDownload.installApk(target);
+      }
+      window.open(target,'_blank');
+      return null;
+    })
+    .then(function(){
+      apkUpdate.installing=false;
+      setApkPill('已调起系统安装器','安装完成后重新打开应用即可','安装中',
+        {progress:true,percent:100,disabled:true,closable:false});
+    })
+    .catch(function(err){
+      apkUpdate.installing=false;
+      setApkPill('无法调起安装器',(err&&err.message)||'请检查“允许安装未知应用”权限','重试',
+        {progress:false,closable:true});
+    });
+}
+function checkAppUpdate(silent){
+  if(apkUpdate.checking) return Promise.resolve();
+  apkUpdate.checking=true;
+  var btn=$('uVer');
+  if(btn){ btn.disabled=true; btn.textContent='检查中'; }
+  return fetchAppVersionInfo().then(function(info){
+    apkUpdate.info=info;
+    var latestName=info.versionName||info.versionCode||'新版本';
+    if(isNewerAppVersion(info)){
+      var meta='v'+latestName;
+      if(info.date) meta+=' · '+info.date;
+      if(info.changelog) meta+=' · '+String(info.changelog).slice(0,42);
+      setApkPill('发现新版本 '+latestName,meta,'立即更新',{progress:false,closable:true});
+      clog('发现应用新版本：'+latestName+' ('+(info.versionCode||'?')+')');
+    }else if(!silent){
+      toast('当前已是最新版本',appVersionLabel()+' · 案例数据 '+S.articles.length+' 篇','✓');
+    }
+  }).catch(function(err){
+    if(!silent) toast('版本检查失败',(err&&err.message)||'请稍后重试','!');
+  }).then(function(){
+    apkUpdate.checking=false;
+    if(btn){ btn.disabled=false; btn.textContent='检查版本'; }
+  });
+}
+function checkAppVersion(){ return checkAppUpdate(false); }
 
 /* ---------- 导航与事件 ---------- */
 function switchTab(tab){
@@ -3979,6 +4198,15 @@ function bind(){
   $('btnUpdate').onclick=function(){ switchTab('update'); };
   $('uContent').onclick=function(){ checkDataUpdate(false); };
   $('uVer').onclick=checkAppVersion;
+  $('apkAction').onclick=function(){
+    if(apkUpdate.downloading || apkUpdate.installing) return;
+    if(apkUpdate.downloadResult) installDownloadedApk();
+    else startApkDownload();
+  };
+  $('apkClose').onclick=function(){
+    if(apkUpdate.downloading || apkUpdate.installing) return;
+    hideApkPill();
+  };
   $('tipGo').onclick=function(){ switchTab('update'); };
   $('tipX').onclick=function(){ $('updateTip').classList.add('hidden'); };
   $('search').oninput=function(){ $('searchClr').classList.toggle('show',!!this.value); S.page=1; renderList(); renderPager(); };
@@ -4138,6 +4366,7 @@ if(S.articles.length>=500){
     });
   },180);
 }
+setTimeout(function(){ checkAppUpdate(true); },2200);
 /* 自动检查调度：每天 08:00 / 14:00 各检查一次（官网不是天天发案例，无需频繁轮询）；
    启动时也会做一次轻量版本比对，一致则零下载。 */
 var CHECK_SLOTS=[8*60,14*60], _lastSlot='';
