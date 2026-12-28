@@ -3,8 +3,8 @@ name: 每日案例数据更新
 # 每天北京时间 08:00（UTC 00:00）自动抓取两高指导性案例并更新数据
 # 也可在 Actions 页面手动触发（workflow_dispatch）
 on:
-  schedule:
-    - cron: '0 0 * * *'
+  # 定时已停用：GitHub Actions 出口 IP 被两高官网 WAF 拦（403），每次都是
+  # guard_blocked、0 次提交。数据更新改走本地：update.py → publish_web.py → 打新 APK。
   workflow_dispatch:
 
 permissions:
