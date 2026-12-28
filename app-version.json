@@ -1,11 +1,11 @@
 {
-  "versionCode": 20,
-  "versionName": "1.5.5",
+  "versionCode": 21,
+  "versionName": "1.5.6",
   "date": "2026-12-28",
-  "changelog": "修复应用版本显示；新增应用内更新弹窗、下载进度和下载后直接安装。案例数据保持551篇。",
-  "apkName": "指导性案例库_v1.5.5_code20_覆盖升级.apk",
-  "url": "https://aka.doubaocdn.com/s/mDUQxfuHyS",
-  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.5-code20/guiding-cases-v1.5.5-code20.apk",
-  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.5-code20/guiding-cases-v1.5.5-code20.apk",
+  "changelog": "修复应用内版本检查因 isNative 类型判断错误而失败的问题。",
+  "apkName": "指导性案例库_v1.5.6_code21_覆盖升级.apk",
+  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.6-code21/guiding-cases-v1.5.6-code21.apk",
+  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.6-code21/guiding-cases-v1.5.6-code21.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.6-code21/guiding-cases-v1.5.6-code21.apk",
   "force": false
 }
