@@ -1,13 +1,13 @@
 {
-  "versionCode": 61,
-  "versionName": "2.11",
+  "versionCode": 62,
+  "versionName": "2.12",
   "date": "2026-12-28",
-  "changelog": "更新下载的安装包会登记进“下载”记录，可直接删除（系统弹确认）；安装完成后提示条提供“删除安装包”。案例库 551 篇与整册成品仍全部内置。",
-  "apkName": "guiding-cases-v2.11-code61.apk",
+  "changelog": "修复「本机下载目录」里的文件删不掉：删除改为传真实文件路径，不再传 FileProvider 的 content:// 地址。",
+  "apkName": "guiding-cases-v2.12-code62.apk",
   "size": 19097715,
-  "sha256": "0151d9e5dfb5582b9a090994427529d478a7d0fd81c7fd9f662a22f62314f2a7",
-  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.11-code61/guiding-cases-v2.11-code61.apk",
-  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.11-code61/guiding-cases-v2.11-code61.apk",
-  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.11-code61/guiding-cases-v2.11-code61.apk",
+  "sha256": "a7e956ca1844f2306f43cd74b98ea5340f0f75f5a1c8c732c017cd3b453b0f35",
+  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.12-code62/guiding-cases-v2.12-code62.apk",
+  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.12-code62/guiding-cases-v2.12-code62.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.12-code62/guiding-cases-v2.12-code62.apk",
   "force": false
 }
