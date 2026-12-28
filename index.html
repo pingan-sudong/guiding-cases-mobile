@@ -1050,16 +1050,16 @@ html[data-theme="night"] .notif-ic.system{background:#3d3021;color:#f1cf9d}
 
   if(isFile){
     /* APP 内置：全文就在包内，同步加载，行为与旧版一致 */
-    if(need) document.write('<script src="data.js?v=20261230idx3"><\/script>');
+    if(need) document.write('<script src="data.js?v=20261230idx4"><\/script>');
     return;
   }
 
   /* 网页版：索引先到先渲染 */
-  document.write('<script src="data-index.js?v=20261230idx3"><\/script>');
+  document.write('<script src="data-index.js?v=20261230idx4"><\/script>');
   window.__GC_NEED_FULL__=need;
   if(!need) return;
   var full=document.createElement('script');
-  full.src='data.js?v=20261230idx3';
+  full.src='data.js?v=20261230idx4';
   full.async=true;
   full.onload=function(){
     window.__GC_FULL_READY__=true;
@@ -1069,7 +1069,7 @@ html[data-theme="night"] .notif-ic.system{background:#3d3021;color:#f1cf9d}
   (document.head||document.documentElement).appendChild(full);
 })();
 </script>
-<script src="case-images.js?v=20261230idx3"></script>
-<script src="app.js?v=20261230idx3"></script>
+<script src="case-images.js?v=20261230idx4"></script>
+<script src="app.js?v=20261230idx4"></script>
 </body>
 </html>

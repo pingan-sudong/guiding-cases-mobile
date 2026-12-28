@@ -509,7 +509,7 @@ var DEFAULT_SOURCES = [{"name":"最高法 · 第50批指导性案例","url":"htt
 var BUILTIN = window.CASES_DATA || window.CASES_INDEX || [];
 /* 兜底：索引文件缺失或加载失败时（CDN 未同步、被拦截），退回同步加载全文，避免列表空白 */
 if(!BUILTIN.length && location.protocol!=='file:'){
-  try{ document.write('<script src="data.js?v=20261230idx3"><\/script>'); }catch(e){}
+  try{ document.write('<script src="data.js?v=20261230idx4"><\/script>'); }catch(e){}
   BUILTIN = window.CASES_DATA || [];
 }
 var APP_BUILD_NAME = String(
@@ -577,6 +577,45 @@ if(!isValidCaseCache(cachedCases)){
   LS.remove(CACHE_KEY);
   cachedCases=null;
 }
+/* 索引脚本偶发加载失败（CDN 503/限流）时自动重试，避免白屏且无提示 */
+(function(){
+  try{
+    if(isAndroidNative()||location.protocol==='file:') return;
+    if(window.CASES_INDEX||window.CASES_DATA) return;
+    var tries=0;
+    function showError(){
+      var list=document.getElementById('list');
+      if(!list) return;
+      list.innerHTML='<div class="empty"><div class="ico">📡</div><p>数据加载失败</p>'+
+        '<p>网络或 CDN 暂时不可用，请稍后重试</p>'+
+        '<button class="lnk" id="gcRetryData" style="margin-top:10px;font-size:13px">重新加载</button></div>';
+      var btn=document.getElementById('gcRetryData');
+      if(btn) btn.onclick=function(){ tries=0; retry(); };
+    }
+    function retry(){
+      if(window.CASES_INDEX||window.CASES_DATA) return;
+      if(tries>=3){ showError(); return; }
+      tries++;
+      setTimeout(function(){
+        var sc=document.createElement('script');
+        sc.src='data-index.js?r='+Date.now();
+        sc.onload=function(){
+          if(window.CASES_INDEX&&window.CASES_INDEX.length){
+            BUILTIN=window.CASES_INDEX;
+            if(!S.articles||!S.articles.length||!hasBody(S.articles[0])) S.articles=BUILTIN.slice();
+            try{ recalcCauses(); }catch(e){}
+            try{ renderFilters(); }catch(e){}
+            try{ renderList(); }catch(e){}
+            try{ renderPager(); }catch(e){}
+          }
+        };
+        sc.onerror=function(){ retry(); };
+        document.head.appendChild(sc);
+      }, 1200*tries);
+    }
+    retry();
+  }catch(e){}
+})();
 var FAV_KEY='gc_favorites_v1', NOTE_KEY='gc_notes_v1', PROGRESS_KEY='gc_read_progress_v1';
 var S = {
   articles: cachedCases || BUILTIN,
