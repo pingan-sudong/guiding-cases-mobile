@@ -2736,7 +2736,7 @@ function smartCaseLabel(a){
   return String(a.label||a.category||a.type||'').trim();
 }
 function smartCaseUrl(a){
-  return String(a.url||a.sourceUrl||a.link||'').trim();
+  return String(a.url||a.src||a.sourceUrl||a.link||'').trim();
 }
 function smartIsDuplicateTitle(text,a){
   var t=smartPlainText(text);
@@ -2835,6 +2835,7 @@ function caseMetaFields(a){
       var matched=metaFieldDefForLabel(parsed.label);
       if(matched===def&&parsed.value) value=parsed.value;
     }
+    if(def.label==='来源'&&!value) value=caseSourceHost(a);
     return {label:def.label,value:value};
   });
 }
@@ -2871,21 +2872,24 @@ function caseMetaLines(a){
   return lines.concat(caseMetaExtraLines(a));
 }
 function caseExportUrl(a){
-  if(a && Object.prototype.hasOwnProperty.call(a,'smartUrl')) return a.smartUrl;
+  if(a && a.smartUrl && String(a.smartUrl).trim()) return a.smartUrl;
   return smartCaseUrl(a);
+}
+function caseSourceHost(a){
+  var url=caseExportUrl(a)||caseFirstMetaValue(a,['url','src','sourceUrl','link']);
+  if(!url) return '';
+  try{
+    return new URL(url).hostname.replace(/^www\./,'');
+  }catch(e){
+    return String(url).split('/')[0]||'';
+  }
 }
 function smartLayoutCase(original,opts){
   opts=opts||{};
   var a=Object.assign({},original);
-  var clean=opts.version==='clean';
-  if(clean){
-    a.date=''; a.source=''; a.url='';
-    a.org=''; a.court=''; a.authority=''; a.caseNo=''; a.case_no='';
-    a.cause=''; a.status=''; a.effectStatus=''; a.batch=''; a.batchName='';
-  }
   var title=smartCaseTitle(a);
   var label=smartCaseLabel(a);
-  var sourceUrl=clean?'':smartCaseUrl(a);
+  var sourceUrl=caseExportUrl(a);
   var rawParagraphs=Array.isArray(a.paragraphs)?a.paragraphs:[];
   var paragraphs=rawParagraphs.slice();
   var sourceMap=Array.isArray(rawParagraphs.sourceIndices)
@@ -2947,7 +2951,6 @@ function smartLayoutCase(original,opts){
 }
 function prepareExportList(list,opts){
   opts=opts||{};
-  var clean=opts.version==='clean';
   var globalNextById={};
   if(typeof S==='object' && S && Array.isArray(S.articles)){
     S.articles.forEach(function(article,index){
@@ -2958,11 +2961,6 @@ function prepareExportList(list,opts){
   }
   return (list||[]).map(function(original,index){
     var a=Object.assign({},original);
-    if(clean){
-      a.date='';
-      a.source='';
-      a.url='';
-    }
     a.paragraphs=(a.paragraphs||[]).slice();
     if(opts.includeNotes) a.paragraphs=exportNoteParagraphs(a);
 
@@ -3212,7 +3210,8 @@ function docxFooterXml(type){
     docxPageRunXml('— ')+field+docxPageRunXml(' —')+'</w:p></w:ftr>';
 }
 function docxFieldCharXml(type){
-  return '<w:r><w:fldChar w:fldCharType="'+type+'"/></w:r>';
+  var dirty=type==='begin'?' w:dirty="true"':'';
+  return '<w:r><w:fldChar w:fldCharType="'+type+'"'+dirty+'/></w:r>';
 }
 function docxInstrTextXml(instruction){
   return '<w:r><w:instrText xml:space="preserve">'+docxXmlEscape(instruction)+'</w:instrText></w:r>';
@@ -3220,7 +3219,7 @@ function docxInstrTextXml(instruction){
 function docxCaseHeaderXml(title,number){
   var titleRun='<w:r><w:rPr>'+
     '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="黑体" w:cs="Times New Roman"/>'+
-    '<w:b/><w:bCs/><w:color w:val="1F1F1F"/><w:sz w:val="36"/><w:szCs w:val="36"/>'+
+    '<w:b/><w:bCs/><w:color w:val="000000"/><w:sz w:val="36"/><w:szCs w:val="36"/>'+
     '</w:rPr><w:t xml:space="preserve">'+docxXmlEscape(title||'')+'</w:t></w:r>';
   var titleParagraph='<w:p><w:pPr>'+
     (number?'<w:spacing w:before="0" w:after="40" w:line="400" w:lineRule="auto"/>':
@@ -3237,7 +3236,7 @@ function docxCaseHeaderXml(title,number){
       '</w:pPr>'+
       '<w:r><w:rPr>'+
       '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="仿宋_GB2312" w:cs="Times New Roman"/>'+
-      '<w:color w:val="595959"/><w:sz w:val="21"/><w:szCs w:val="21"/>'+
+      '<w:color w:val="000000"/><w:sz w:val="21"/><w:szCs w:val="21"/>'+
       '</w:rPr><w:t xml:space="preserve">'+docxXmlEscape(number)+'</w:t></w:r>'+
       '</w:p>';
   }
@@ -3266,11 +3265,11 @@ function docxCaseFooterXml(url){
       docxFieldCharXml('begin')+docxInstrTextXml(' SECTIONPAGES ')+docxFieldCharXml('end')+
       docxInstrTextXml(' "官方原文：'+url+'" "" ')+
       docxFieldCharXml('separate')+
-      '<w:r><w:rPr>'+footerRPr+'</w:rPr><w:t xml:space="preserve"></w:t></w:r>'+
+      '<w:r><w:rPr>'+footerRPr+'</w:rPr><w:t xml:space="preserve">'+docxXmlEscape('官方原文：'+url)+'</w:t></w:r>'+
       docxFieldCharXml('end')+
       '</w:p>';
   }
-  var pageField='<w:fldSimple w:instr=" PAGE ">'+
+  var pageField='<w:fldSimple w:instr=" PAGE " w:dirty="true">'+
     '<w:r><w:rPr>'+footerRPr+'</w:rPr><w:t>1</w:t></w:r></w:fldSimple>';
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
     '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+
@@ -3661,7 +3660,7 @@ async function exportPDF(list,title,ok,fail,token){
       if(!caseFirstPage||!caseTitleText) return;
       ctx.save();
       ctx.textBaseline='alphabetic'; ctx.textAlign='left';
-      ctx.font=fontOf(16,true); ctx.fillStyle='#1F1F1F';
+      ctx.font=fontOf(16,true); ctx.fillStyle='#000000';
       var headerLines=wrapBody(caseTitleText,16,false,true);
       if(headerLines.length>2){
         var second=headerLines[1];
@@ -3681,7 +3680,7 @@ async function exportPDF(list,title,ok,fail,token){
       if(caseNumberText){
         var numberBaseline=titleBottom+15;
         ctx.font=fontOf(10.5,false);
-        ctx.fillStyle='#595959';
+        ctx.fillStyle='#000000';
         ctx.textAlign='right';
         ctx.fillText(truncateCanvasText(caseNumberText,10.5,false,CW),PW-MR,numberBaseline);
         ruleY=numberBaseline+6;
@@ -4265,7 +4264,7 @@ function doExport(ids,fmt,opts){
       '<label class="radio-card'+(version==='annotated'?' sel':'')+'"><input type="radio" name="exVersion" value="annotated"'+(version==='annotated'?' checked':'')+'>'+
         '<span><span class="rt">来源标注版</span><span class="rd">保留发布日期、来源和原文链接</span></span></label>'+
       '<label class="radio-card'+(version==='clean'?' sel':'')+'"><input type="radio" name="exVersion" value="clean"'+(version==='clean'?' checked':'')+'>'+
-        '<span><span class="rt">纯净阅读版</span><span class="rd">仅保留标题、正文和原有章节</span></span></label>'+
+        '<span><span class="rt">纯净阅读版</span><span class="rd">不包含批注；保留发布机关、日期、编号、来源和原文链接</span></span></label>'+
     '</div>'+
     '<label class="check-row'+(noteCount?'':' disabled')+'">'+
       '<input type="checkbox" id="exNotes"'+(includeNotes?' checked':'')+(noteCount?'':' disabled')+'>'+
