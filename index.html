@@ -716,10 +716,48 @@ html[data-theme="night"] .case-img-ph{
 }
 html[data-theme="night"] .case-img-error{background:var(--card);color:var(--ink-2)}
 html[data-theme="night"] .log-box{background:#0D141B;color:#D7E1EB}
+/* 应用内升级：紧凑药丸条，不使用大卡片 */
+#apkPill{
+  position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);
+  transform:translateX(-50%) translateY(-12px);z-index:120;
+  width:min(92vw,560px);min-height:46px;box-sizing:border-box;
+  display:none;align-items:center;gap:8px;padding:8px 9px 8px 14px;
+  border:1px solid rgba(154,35,43,.18);border-radius:999px;
+  background:rgba(255,252,248,.96);box-shadow:0 10px 28px rgba(91,31,35,.18);
+  backdrop-filter:blur(12px);opacity:0;transition:opacity .22s ease,transform .22s ease;
+}
+#apkPill.show{display:flex;opacity:1;transform:translateX(-50%) translateY(0)}
+#apkPill.has-progress{padding-bottom:14px}
+.apk-dot{width:9px;height:9px;border-radius:50%;background:#a51f2b;flex:0 0 auto;box-shadow:0 0 0 4px rgba(165,31,43,.12)}
+.apk-text{min-width:0;flex:1;line-height:1.25}
+#apkTitle{display:block;font-size:13px;font-weight:800;color:#7e1720;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#apkMeta{display:block;margin-top:2px;font-size:11px;color:#9a7777;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.apk-progress{position:absolute;left:15px;right:15px;bottom:5px;height:3px;border-radius:99px;background:rgba(154,35,43,.13);overflow:hidden;display:none}
+.apk-progress.on{display:block}
+#apkBar{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#a51f2b,#e26a73);transition:width .18s linear}
+#apkBar.indeterminate{width:38%!important;animation:apkIndeterminate 1.15s ease-in-out infinite}
+@keyframes apkIndeterminate{0%{margin-left:-40%}100%{margin-left:102%}}
+#apkAction{flex:0 0 auto;height:30px;padding:0 14px;border:0;border-radius:999px;background:#9d1f2a;color:#fff;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}
+#apkAction:disabled{opacity:.72;cursor:default}
+#apkClose{flex:0 0 auto;width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:#9b7777;font-size:18px;line-height:1;cursor:pointer}
+html[data-theme="night"] #apkPill{background:rgba(24,28,34,.96);border-color:rgba(231,176,176,.22);box-shadow:0 10px 28px rgba(0,0,0,.35)}
+html[data-theme="night"] #apkTitle{color:#ffd7d7}
+html[data-theme="night"] #apkMeta{color:#b9a3a3}
+html[data-theme="night"] .apk-progress{background:rgba(255,255,255,.14)}
 </style>
 </head>
 <body>
 <div class="app">
+  <div id="apkPill" role="status" aria-live="polite">
+    <span class="apk-dot"></span>
+    <span class="apk-text">
+      <b id="apkTitle">发现新版本</b>
+      <span id="apkMeta">正在检查更新…</span>
+      <span class="apk-progress" id="apkProgress"><i id="apkBar"></i></span>
+    </span>
+    <button id="apkAction" type="button">更新</button>
+    <button id="apkClose" type="button" aria-label="关闭">×</button>
+  </div>
   <header>
     <div class="h-top">
       <div class="brand">
@@ -769,7 +807,7 @@ html[data-theme="night"] .log-box{background:#0D141B;color:#D7E1EB}
       </div>
       <div class="up-row">
         <div class="up-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg></div>
-        <div class="up-tx"><div class="t">应用版本 <span class="ver-badge" id="verBadge">v1.0.0</span></div><div class="d" id="appUpDesc">网页版即开即用；安卓 APK 更新请见版本说明</div></div>
+        <div class="up-tx"><div class="t">应用版本 <span class="ver-badge" id="verBadge">读取中</span></div><div class="d" id="appUpDesc">正在读取当前安装包版本…</div></div>
         <button class="up-btn ghost" id="uVer">检查版本</button>
       </div>
       <div class="up-row" id="goSettingRow" style="cursor:pointer">
