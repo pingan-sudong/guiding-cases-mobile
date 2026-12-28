@@ -1439,10 +1439,12 @@ function absUrl(url){
   try{ return new URL(url, location.href).href; }catch(e){ return url; }
 }
 function absStaticUrl(fn){
+  /* 国内优先走 Gitee raw，APP 与网页一致；失败由 saveRemoteToNative 回落 GitHub */
+  var gitee=giteeExportUrl(fn);
   if(isAndroidNative()||location.protocol==='file:'){
-    return exportSnapshotUrls(fn)[1];
+    return gitee||exportSnapshotUrls(fn)[2];
   }
-  return absUrl(exportsUrl(fn));
+  return gitee||absUrl(exportsUrl(fn));
 }
 function patchDlRecord(name,patch){
   var h=dlHist(), found=false;
@@ -1557,11 +1559,19 @@ function exportsUrl(fn){
   /* 相对路径：本地服务与 GitHub Pages 子路径（/guiding-cases-mobile/）下均有效 */
   return 'exports/'+encodeURIComponent(fn);
 }
+/* 国内下载通道：Gitee 仓库 raw（免登录、实测 4MB/s），失败自动回落 GitHub */
+var GITEE_REPO='https://gitee.com/sudong22/guiding-cases';
+var GITEE_RAW=GITEE_REPO+'/raw/master/';
+var GITHUB_EXPORTS='https://pingan-sudong.github.io/guiding-cases-mobile/exports/';
+function giteeExportUrl(fn){
+  return fn?GITEE_RAW+encodeURIComponent(fn):'';
+}
 function exportSnapshotUrls(fn){
   var encoded=encodeURIComponent(fn);
   return [
     exportsUrl(fn),
-    'https://pingan-sudong.github.io/guiding-cases-mobile/exports/'+encoded,
+    giteeExportUrl(fn),
+    GITHUB_EXPORTS+encoded,
     'https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases-mobile@gh-pages/exports/'+encoded,
     'https://raw.githubusercontent.com/pingan-sudong/guiding-cases-mobile/gh-pages/exports/'+encoded
   ];
@@ -1869,6 +1879,11 @@ function saveRemoteToNative(url,name,mime,size,meta){
       if(isCanceledError(err)||(ui&&ui.isCancelled())){
         patchDlRecord(name,{status:'cancelled',error:'用户取消下载'});
         throw err;
+      }
+      /* Gitee 通道异常时自动回落 GitHub Pages 同源文件 */
+      if(!meta.retried && abs.indexOf('gitee.com')>=0){
+        return saveRemoteToNative(GITHUB_EXPORTS+encodeURIComponent(meta.file||name),name,mime,size,
+          Object.assign({},meta,{retried:true,src:(meta.src||'')+'（已切备用源）'}));
       }
       patchDlRecord(name,{status:'failed',error:err.message||String(err)});
       fallbackBrowserDownloadUrl(abs,name);
