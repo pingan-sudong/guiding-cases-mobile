@@ -544,24 +544,24 @@ function formatBytes(bytes){
 }
 /* GC:DEFAULT_BEGIN */
 var DEFAULT_EXPORTS = [
-  {name:'全部指导性案例.pdf', file:'全部指导性案例.pdf', size:5696330, main:true, org:'全部', fmt:'pdf', src:'公文排版全册 PDF'},
-  {name:'全部指导性案例.docx', file:'全部指导性案例.docx', size:1524099, main:true, org:'全部', fmt:'docx', src:'公文排版全册 Word'},
-  {name:'全部指导性案例.md', file:'全部指导性案例.md', size:4708070, main:true, org:'全部', fmt:'md', src:'全册 Markdown'},
-  {name:'最高人民法院指导性案例全册.pdf', file:'最高人民法院指导性案例全册.pdf', size:3229462, org:'最高法', fmt:'pdf', src:'公文排版全册 PDF'},
-  {name:'最高人民法院指导性案例全册.docx', file:'最高人民法院指导性案例全册.docx', size:784138, org:'最高法', fmt:'docx', src:'公文排版全册 Word'},
-  {name:'最高人民法院指导性案例全册.md', file:'最高人民法院指导性案例全册.md', size:2339818, org:'最高法', fmt:'md', src:'全册 Markdown'},
-  {name:'最高人民检察院指导性案例全册.pdf', file:'最高人民检察院指导性案例全册.pdf', size:3273814, org:'最高检', fmt:'pdf', src:'公文排版全册 PDF'},
+  {name:'全部指导性案例.pdf', file:'全部指导性案例.pdf', size:5761933, main:true, org:'全部', fmt:'pdf', src:'公文排版全册 PDF'},
+  {name:'全部指导性案例.docx', file:'全部指导性案例.docx', size:1544731, main:true, org:'全部', fmt:'docx', src:'公文排版全册 Word'},
+  {name:'全部指导性案例.md', file:'全部指导性案例.md', size:4777819, main:true, org:'全部', fmt:'md', src:'全册 Markdown'},
+  {name:'最高人民法院指导性案例全册.pdf', file:'最高人民法院指导性案例全册.pdf', size:3297891, org:'最高法', fmt:'pdf', src:'公文排版全册 PDF'},
+  {name:'最高人民法院指导性案例全册.docx', file:'最高人民法院指导性案例全册.docx', size:804818, org:'最高法', fmt:'docx', src:'公文排版全册 Word'},
+  {name:'最高人民法院指导性案例全册.md', file:'最高人民法院指导性案例全册.md', size:2407492, org:'最高法', fmt:'md', src:'全册 Markdown'},
+  {name:'最高人民检察院指导性案例全册.pdf', file:'最高人民检察院指导性案例全册.pdf', size:3273818, org:'最高检', fmt:'pdf', src:'公文排版全册 PDF'},
   {name:'最高人民检察院指导性案例全册.docx', file:'最高人民检察院指导性案例全册.docx', size:778750, org:'最高检', fmt:'docx', src:'公文排版全册 Word'},
-  {name:'最高人民检察院指导性案例全册.md', file:'最高人民检察院指导性案例全册.md', size:2368519, org:'最高检', fmt:'md', src:'全册 Markdown'}
+  {name:'最高人民检察院指导性案例全册.md', file:'最高人民检察院指导性案例全册.md', size:2370594, org:'最高检', fmt:'md', src:'全册 Markdown'}
 ];
 /* GC:DEFAULT_END */
 
 /* 离线公文排版成品：整册导出直接下载，手机上不再逐篇重排 */
 /* GC:STATIC_BEGIN */
 var STATIC_FULL = {
-  'all': [{fmt:'pdf',file:'全部指导性案例.pdf',size:5696330,count:551},{fmt:'docx',file:'全部指导性案例.docx',size:1524099,count:551},{fmt:'md',file:'全部指导性案例.md',size:4708070,count:551}],
-  '最高法': [{fmt:'pdf',file:'最高人民法院指导性案例全册.pdf',size:3229462,count:285},{fmt:'docx',file:'最高人民法院指导性案例全册.docx',size:784138,count:285},{fmt:'md',file:'最高人民法院指导性案例全册.md',size:2339818,count:285}],
-  '最高检': [{fmt:'pdf',file:'最高人民检察院指导性案例全册.pdf',size:3273814,count:266},{fmt:'docx',file:'最高人民检察院指导性案例全册.docx',size:778750,count:266},{fmt:'md',file:'最高人民检察院指导性案例全册.md',size:2368519,count:266}]
+  'all': [{fmt:'pdf',file:'全部指导性案例.pdf',size:5761933,count:557},{fmt:'docx',file:'全部指导性案例.docx',size:1544731,count:557},{fmt:'md',file:'全部指导性案例.md',size:4777819,count:557}],
+  '最高法': [{fmt:'pdf',file:'最高人民法院指导性案例全册.pdf',size:3297891,count:291},{fmt:'docx',file:'最高人民法院指导性案例全册.docx',size:804818,count:291},{fmt:'md',file:'最高人民法院指导性案例全册.md',size:2407492,count:291}],
+  '最高检': [{fmt:'pdf',file:'最高人民检察院指导性案例全册.pdf',size:3273818,count:266},{fmt:'docx',file:'最高人民检察院指导性案例全册.docx',size:778750,count:266},{fmt:'md',file:'最高人民检察院指导性案例全册.md',size:2370594,count:266}]
 };
 /* GC:STATIC_END */
 var CACHE_KEY='gc_cases_sync_v1', SYNC_TIME_KEY='gc_sync_time_v1', BUILD_KEY='gc_data_build_v1';
