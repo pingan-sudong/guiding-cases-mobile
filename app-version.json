@@ -1,13 +1,13 @@
 {
-  "versionCode": 36,
+  "versionCode": 37,
   "versionName": "1.64",
   "date": "2026-12-28",
-  "changelog": "Word 与 PDF 页眉改为裁判文书式：案例名称最多两行，案例编号或案号在标题下方右对齐；每个案例独立分节，来源网址仅在末页页脚显示。",
-  "apkName": "guiding-cases-v1.64-code36.apk",
+  "changelog": "修复纯净版误清空发布机关、日期、来源和原文链接的问题；来源网址兼容 src 字段；页眉标题和编号改为纯黑；末页来源域增加更新标记与缓存内容。",
+  "apkName": "guiding-cases-v1.64-code37.apk",
   "size": 40786787,
-  "sha256": "88a056d699b4937757780c6a0b4153c30690218f6032ae8d2422a7665fb5f2c9",
-  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code36/guiding-cases-v1.64-code36.apk",
-  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code36/guiding-cases-v1.64-code36.apk",
-  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code36/guiding-cases-v1.64-code36.apk",
+  "sha256": "8d3a6101ff1fe4ab8f4a1bb07d74b6c67e77b596f54eee249b545c7fac9d680e",
+  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code37/guiding-cases-v1.64-code37.apk",
+  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code37/guiding-cases-v1.64-code37.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code37/guiding-cases-v1.64-code37.apk",
   "force": false
 }
