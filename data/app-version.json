@@ -1,13 +1,13 @@
 {
-  "versionCode": 30,
-  "versionName": "1.63",
+  "versionCode": 32,
+  "versionName": "1.64",
   "date": "2026-12-28",
-  "changelog": "案例数据更新至551条；修复弱网或更新源超时时应用内版本检查长时间停留在检查中的问题，每个更新源最多等待10秒并自动尝试备用来源；公文导出支持仿宋字体；自动迁移旧版收藏；优化下载与更新通道。",
-  "apkName": "guiding-cases-v1.63-code30.apk",
-  "size": 37808572,
-  "sha256": "ea077b6f083e78eae911f6d8ae206af9a6ae277bd30644a442ece9830ae8575f",
-  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.63-code30/guiding-cases-v1.63-code30.apk",
-  "fallbackUrl": "https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases-mobile@master/%E6%8C%87%E5%AF%BC%E6%80%A7%E6%A1%88%E4%BE%8B%E5%BA%93.apk",
-  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.63-code30/guiding-cases-v1.63-code30.apk",
+  "changelog": "修复安卓端选择 PDF 后可能误保存为 Word 的问题；PDF 优先使用系统原生生成与保存，生成失败时明确提示，不再静默改成 Word。安卓 Word、PDF 元信息改为两行四列对齐。",
+  "apkName": "guiding-cases-v1.64-code32.apk",
+  "size": 37820860,
+  "sha256": "8133c965afb92cbd557e052ff3f36707ad10be1931cf85eb877d37cb978b76f2",
+  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code32/guiding-cases-v1.64-code32.apk",
+  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code32/guiding-cases-v1.64-code32.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code32/guiding-cases-v1.64-code32.apk",
   "force": false
 }

@@ -3483,6 +3483,7 @@ async function exportPdfBatches(ids,opts){
   if(!allList.length){ toast('没有可导出的案例','','!'); return; }
   var size=Math.min(50,Math.max(1,parseInt(opts.batchSize,10)||50));
   var total=Math.ceil(allList.length/size), token={cancelled:false};
+  var nativePdf=GCFile.supported&&(GCFile.hasMethod('generatePdf')||GCFile.hasMethod('generatePdfFromCache'));
   activePdfExport=token;
   var saved=0, failed=0, stamp=nowStr().replace(/[- :]/g,'');
   var base=sanitizeFileName((opts.filePrefix||'指导性案例库')+'_'+stamp+'_'+allList.length+'篇');
@@ -3500,37 +3501,50 @@ async function exportPdfBatches(ids,opts){
       var chunk=allList.slice(start,end);
       $('batchProgress').textContent='正在生成第 '+(bi+1)+'/'+total+' 批：第 '+(start+1)+'—'+end+' 篇';
       var title=base+'_第'+(bi+1)+'批_'+(start+1)+'-'+end+'篇';
-      var doc, blob, fileName, pdfFailed=false;
+      var fileName=ensureFileExt(title,'pdf');
+      var doc, blob, nativeResult=null;
+      if(token.cancelled) break;
       try{
-        doc=await new Promise(function(resolve,reject){
-          exportPDF(chunk,title,resolve,reject,token);
-        });
-        if(token.cancelled) break;
-        blob=doc.output('blob');
-        fileName=ensureFileExt(title,'pdf');
+        if(nativePdf){
+          nativeResult=await generateNativeOffice('pdf',title,fileName,chunk,null,token);
+          blob={size:nativeResult.size||0};
+        }else{
+          doc=await new Promise(function(resolve,reject){
+            exportPDF(chunk,title,resolve,reject,token);
+          });
+          if(token.cancelled) break;
+          blob=doc.output('blob');
+        }
       }catch(pdfErr){
         if(token.cancelled||(pdfErr&&pdfErr.message==='EXPORT_CANCELLED')) throw pdfErr;
-        pdfFailed=true;
-        clog('第'+(bi+1)+'批 PDF 失败，改用 Word：'+((pdfErr&&pdfErr.message)||String(pdfErr)));
-        blob=buildDocxBlob(chunk,title,opts);
-        fileName=ensureFileExt(title+'_PDF备用Word版','docx');
+        /* PDF 失败时不再静默生成 Word；保留明确错误，由用户选择是否改用 Word。 */
+        clog('第'+(bi+1)+'批 PDF 生成失败：'+((pdfErr&&pdfErr.message)||String(pdfErr)));
+        throw pdfErr;
       }
       if(token.cancelled) break;
       var regen=Object.assign({},opts.regen||{},{
         ids:chunk.map(function(a){return a.id;}),fmt:'pdf',title:title,
         version:opts.version||'annotated',includeNotes:!!opts.includeNotes
       });
-      dlRecord(fileName,blob.size||0,pdfFailed?'分批Word兜底导出':'分批PDF导出',regen,fileName,{
-        org:opts.org||'',fmt:pdfFailed?'docx':'pdf',dynamic:opts.dynamic!==false,count:chunk.length,
-        scope:'batch',batch:bi+1,status:'saving',pdfFallback:pdfFailed
+      dlRecord(fileName,blob.size||0,nativePdf?'安卓原生分批PDF导出':'分批PDF导出',regen,fileName,{
+        uri:nativeResult&&nativeResult.uri,
+        path:nativeResult&&(nativeResult.path||nativeResult.file),
+        nativePath:nativeResult&&nativeResult.path,
+        mime:nativeResult&&nativeResult.mime,
+        org:opts.org||'',fmt:'pdf',dynamic:opts.dynamic!==false,count:chunk.length,
+        scope:'batch',batch:bi+1,status:nativePdf?'saved':'saving'
       });
-      try{
-        await downloadBlob(blob,fileName);
+      if(nativePdf){
         saved++;
-      }catch(saveErr){
-        failed++;
-        clog('分批 PDF 保存失败：'+fileName+' '+((saveErr&&saveErr.message)||saveErr));
-        if(failed>=2) throw saveErr;
+      }else{
+        try{
+          await downloadBlob(blob,fileName);
+          saved++;
+        }catch(saveErr){
+          failed++;
+          clog('分批 PDF 保存失败：'+fileName+' '+((saveErr&&saveErr.message)||saveErr));
+          if(failed>=2) throw saveErr;
+        }
       }
       renderDownloads();
     }
@@ -3569,17 +3583,9 @@ async function exportPdfDirect(list,fileName,title,meta){
   }catch(err){
     activePdfExport=null;
     if(err&&err.message==='EXPORT_CANCELLED') throw err;
-    clog('PDF 生成失败，改为生成 DOCX：'+((err&&err.message)||String(err)));
-    var docxBlob=buildDocxBlob(list,title,meta||{});
-    var docxName=ensureFileExt(stripExt(fileName)+'_PDF备用Word版','docx');
-    var docxMeta=Object.assign({},meta,{
-      fmt:'docx',count:list.length,pdfFallback:true,
-      regen:Object.assign({},meta.regen||{},{fmt:'docx'})
-    });
-    closeModal();
-    finishGeneratedExport(docxBlob,docxName,docxBlob.size,docxMeta);
-    toast('PDF 组件失败，已改为保存 Word','Word 可直接打开，也可另存为 PDF','!');
-    return docxBlob;
+    /* 不把 Word 伪装成 PDF 下载；是否改用 Word 由用户明确选择。 */
+    clog('PDF 生成失败：'+((err&&err.message)||String(err))+'；堆栈：'+((err&&err.stack)||'无'));
+    throw err;
   }
 }
 function reexportRecord(regen){
@@ -3668,6 +3674,20 @@ async function generateNativeOffice(kind,title,name,list,onProgress,token){
 function generateNativePdf(title,name,list,onProgress,token){
   return generateNativeOffice('pdf',title,name,list,onProgress,token);
 }
+async function exportNativePdfDirect(list,fileName,title,meta,onProgress){
+  var token={cancelled:false};
+  activePdfExport=token;
+  try{
+    var res=await generateNativeOffice('pdf',title,fileName,list,onProgress,token);
+    activePdfExport=null;
+    closeModal();
+    finishNativeExport(fileName,res,meta);
+    return res;
+  }catch(err){
+    activePdfExport=null;
+    throw err;
+  }
+}
 async function exportTextNativeOrBlob(content,name,meta,mime,blobType){
   var resetButton=function(){
     var btn=$('exGo');
@@ -3752,10 +3772,12 @@ function doExport(ids,fmt,opts){
   var noteCount=S.notes.filter(function(note){return S.exportIds.indexOf(note.caseId)>=0;}).length;
   var title=opts.title||(all?'导出全部 '+n+' 篇案例':'导出已选 '+n+' 篇案例');
   var nativeDocxReady=GCFile.hasMethod('generateDocx')||GCFile.hasMethod('generateDocxFromCache');
+  var nativePdfReady=GCFile.hasMethod('generatePdf')||GCFile.hasMethod('generatePdfFromCache');
+  var pdfEngineLabel=GCFile.isNative&&nativePdfReady?'安卓原生 PDF':'JS 直出 PDF';
   var env=GCFile.isNative
-    ? (nativeDocxReady
-      ? '<div class="env-tip ok">✓ 安卓 Word 导出：生成后直接保存到下载目录；若原生 Word 生成失败，会改用本地 DOCX/兼容文档兜底。</div>'
-      : '<div class="env-tip warn">当前安卓壳未提供原生 Word 生成，将使用网页本地 DOCX 生成；若文件无法保存，请改用 MD 或分享保存。</div>')
+    ? ((nativeDocxReady||nativePdfReady)
+      ? '<div class="env-tip ok">✓ 安卓导出：PDF 优先使用系统原生排版并直接保存；Word 优先使用原生 DOCX，失败后再用本地 DOCX/兼容文档兜底。PDF 失败不会自动改成 Word。</div>'
+      : '<div class="env-tip warn">当前安卓壳未提供原生 PDF/Word 生成，将使用网页本地生成；若文件无法保存，请改用 MD 或分享保存。</div>')
     : '<div class="env-tip ok">✓ PDF 由前端直接生成 A4 文件，使用系统中文字体，不下载字库；生成后自动下载，并可在文件操作窗打开、保存或分享。</div>';
   var largeWarn=(n>50)?'<div class="env-tip warn">本次为长篇导出：PDF 会按每批最多 50 篇生成多个文件，并在开始前确认批数；Word/Markdown 仍为单个文件，长篇排版可能耗时较长。若遇卡顿，可减少导出范围或改用 Markdown。</div>':'';
   var stamp=nowStr().replace(/[- :]/g,'');
@@ -3791,7 +3813,7 @@ function doExport(ids,fmt,opts){
   '</div>';
   openModal('<h3>'+esc(title)+'</h3><p class="sub">'+(opts.dynamic?'按当前已同步数据实时生成；新增案例同步后会进入下一次导出。':'按公文版式自适应排版，可导出 PDF、Word 或 Markdown。')+'</p>'+
     env+largeWarn+exportOptions+
-    '<div class="fmt-opts three"><div class="fmt-opt pdf'+(S.fmt==='pdf'?' sel':'')+'" data-fmt="pdf"><div class="fi">PDF</div><div class="ft">JS直出A4</div></div>'+
+    '<div class="fmt-opts three"><div class="fmt-opt pdf'+(S.fmt==='pdf'?' sel':'')+'" data-fmt="pdf"><div class="fi">PDF</div><div class="ft">'+pdfEngineLabel+'</div></div>'+
     '<div class="fmt-opt docx'+(S.fmt==='docx'?' sel':'')+'" data-fmt="docx"><div class="fi">DOCX</div><div class="ft">Word文档</div></div>'+
     '<div class="fmt-opt md'+(S.fmt==='md'?' sel':'')+'" data-fmt="md"><div class="fi">MD</div><div class="ft">Markdown</div></div></div>'+
     '<label class="dl-name-label" for="exName">保存文件名</label>'+
@@ -3928,18 +3950,35 @@ function doExport(ids,fmt,opts){
         });
         return;
       }
-      exBtn.textContent='正在生成 PDF…';
-      exportPdfDirect(list,t,title.replace(/^导出/,''),pdfMeta).then(function(){
-        toast('PDF 已生成',t+'；可在下载记录或文件操作窗打开','✓');
-      }).catch(function(e){
-        restoreExButton();
-        if(e&&e.message==='EXPORT_CANCELLED'){
-          toast('已取消 PDF 生成','','!');
-          return;
-        }
-        clog('jsPDF 直出失败：'+((e&&e.message)||String(e))+'；堆栈：'+((e&&e.stack)||'无'));
-        toast('PDF 生成失败','可改用 WORD 导出，或稍后重试','!');
-      });
+      if(nativePdfReady){
+        exBtn.textContent='正在用系统排版生成 PDF…';
+        exportNativePdfDirect(list,t,title.replace(/^导出/,''),pdfMeta,function(done,total){
+          exBtn.textContent='正在写入案例 '+Math.round(done/total*100)+'%';
+        }).then(function(){
+          toast('PDF 已生成',t+'；已保存到下载目录','✓');
+        }).catch(function(e){
+          restoreExButton();
+          if(e&&/CANCELLED|取消/i.test(e.message||'')){
+            toast('已取消 PDF 生成','','!');
+            return;
+          }
+          clog('安卓原生 PDF 生成失败：'+((e&&e.message)||String(e))+'；堆栈：'+((e&&e.stack)||'无'));
+          toast('PDF 生成失败','可改用 WORD 导出，或稍后重试','!');
+        });
+      }else{
+        exBtn.textContent='正在生成 PDF…';
+        exportPdfDirect(list,t,title.replace(/^导出/,''),pdfMeta).then(function(){
+          toast('PDF 已生成',t+'；可在下载记录或文件操作窗打开','✓');
+        }).catch(function(e){
+          restoreExButton();
+          if(e&&e.message==='EXPORT_CANCELLED'){
+            toast('已取消 PDF 生成','','!');
+            return;
+          }
+          clog('jsPDF 直出失败：'+((e&&e.message)||String(e))+'；堆栈：'+((e&&e.stack)||'无'));
+          toast('PDF 生成失败','可改用 WORD 导出，或稍后重试','!');
+        });
+      }
     }else if(S.fmt==='md'){
       try{
         var md=buildMD(list,title.replace(/^导出/,''),genOptions);
