@@ -287,7 +287,9 @@ var GCFile = (function(){
       if(cbId!==id||!onProgress) return;
       try{ onProgress(typeof payload==='string'?JSON.parse(payload):payload); }catch(e){}
     };
-    var p=invoke('downloadApk',[url,name||'update.apk','application/vnd.android.package-archive',id],600000,id);
+    // id 由 invoke 统一追加；若把回调 ID 也放进 args，旧版参数判断会把它当成“无回调同步方法”，
+    // 立即用 undefined 结束 Promise，导致真实下载还没开始就报“未返回安装包路径”。
+    var p=invoke('downloadApk',[url,name||'update.apk','application/vnd.android.package-archive'],600000,id);
     var cleanup=function(){ try{ delete window.__gcApkProgress; }catch(e){ window.__gcApkProgress=undefined; } };
     p.then(cleanup,cleanup);
     return p;
