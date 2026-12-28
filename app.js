@@ -2752,6 +2752,31 @@ function smartIsDuplicateTitle(text,a){
   }
   return false;
 }
+function smartTitleLikeMatch(plain,title,label){
+  var t=String(plain||'');
+  var normalizedTitle=smartPlainText(title);
+  var normalizedLabel=smartPlainText(label);
+  if(!t) return false;
+  if(normalizedTitle && t===normalizedTitle) return true;
+  if(normalizedLabel && t===normalizedLabel) return true;
+  if(normalizedLabel&&normalizedTitle&&t===normalizedLabel+normalizedTitle) return true;
+  /* 旧数据有时把“指导案例21号：案名”合成一个首段；仅在整段很短、明显是标题时清理。 */
+  return normalizedTitle && t.length<=normalizedTitle.length+14 &&
+    (t.indexOf(normalizedTitle)>=0||normalizedTitle.indexOf(t)>=0);
+}
+function smartIsTrailingNextTitle(raw,nextTitle,nextLabel,index,total){
+  if(!nextTitle) return false;
+  var plain=smartPlainText(raw);
+  if(!plain||plain.length>40||/[。；;！？]/.test(plain)) return false;
+  var title=smartPlainText(nextTitle);
+  var label=smartPlainText(nextLabel);
+  var exact=!!title && (plain===title ||
+    (label&&plain===label) ||
+    (label&&title&&plain===label+title));
+  /* 批注可能插在文末；完全匹配的下一案例标题即使不是最后一行也清理。 */
+  if(!exact && index<Math.max(0,total-3)) return false;
+  return smartTitleLikeMatch(plain,nextTitle,nextLabel);
+}
 function smartIsSourceLine(text,url){
   var raw=String(text||'').trim();
   if(!raw) return false;
@@ -2880,6 +2905,7 @@ function smartLayoutCase(original,opts){
     var plain=smartPlainText(raw);
     if(!plain) return;
     if(smartIsDuplicateTitle(raw,a)) return;
+    if(smartIsTrailingNextTitle(raw,opts.nextTitle,opts.nextLabel,idx,rawParagraphs.length)) return;
     if(smartIsSourceLine(raw,sourceUrl)){
       var m=String(raw).match(/https?:\/\/[^\s<>"'）)]+/i);
       if(m) embeddedUrl=m[0].replace(/[。，、；]+$/,'');
@@ -2922,7 +2948,15 @@ function smartLayoutCase(original,opts){
 function prepareExportList(list,opts){
   opts=opts||{};
   var clean=opts.version==='clean';
-  return (list||[]).map(function(original){
+  var globalNextById={};
+  if(typeof S==='object' && S && Array.isArray(S.articles)){
+    S.articles.forEach(function(article,index){
+      if(article && article.id && S.articles[index+1]){
+        globalNextById[article.id]=S.articles[index+1];
+      }
+    });
+  }
+  return (list||[]).map(function(original,index){
     var a=Object.assign({},original);
     if(clean){
       a.date='';
@@ -2931,7 +2965,13 @@ function prepareExportList(list,opts){
     }
     a.paragraphs=(a.paragraphs||[]).slice();
     if(opts.includeNotes) a.paragraphs=exportNoteParagraphs(a);
-    return smartLayoutCase(a,opts);
+
+    var nextOriginal=(list||[])[index+1] || globalNextById[a.id] || null;
+    var exportOpts=Object.assign({},opts,{
+      nextTitle:nextOriginal?smartCaseTitle(nextOriginal):'',
+      nextLabel:nextOriginal?smartCaseLabel(nextOriginal):''
+    });
+    return smartLayoutCase(a,exportOpts);
   });
 }
 function markdownTableCell(value){
@@ -2970,13 +3010,13 @@ function buildMD(list,title,opts){
   list.forEach(function(a,i){
     s+='## '+(i+1)+'. '+a.label+'　'+a.title+'\n\n';
     s+=buildMarkdownMeta(a)+'\n\n';
+    var mdUrl=caseExportUrl(a);
+    if(mdUrl) s+='**官方原文：** ['+mdUrl+']('+mdUrl+')\n\n';
     (a.paragraphs||[]).forEach(function(raw,pi){
       var p=caseParagraphText(a,pi,raw,'markdown');
       if(/^【[^】]+】$/.test(raw)) s+='\n**'+p+'**\n\n';
       else s+=p+'\n\n';
     });
-    var mdUrl=caseExportUrl(a);
-    if(mdUrl) s+='**官方原文：** ['+mdUrl+']('+mdUrl+')\n\n';
     s+='---\n\n';
   });
   return s;
@@ -3008,6 +3048,8 @@ function buildWordHtml(list,title,opts){
     '.meta-label{font-family:"SimHei","黑体","Noto Sans CJK SC",sans-serif;font-weight:700;white-space:pre}'+
     '.meta-extra{font-family:"FangSong_GB2312","仿宋_GB2312","FangSong","仿宋",serif;font-size:9pt;line-height:1.45;color:#000;text-indent:0;margin:0 0 3pt}'+
     '.src{font-family:"FangSong_GB2312","仿宋_GB2312","FangSong","仿宋",serif;font-size:12pt;line-height:1.5;color:#000;text-indent:0;margin:0 0 10pt;page-break-after:avoid;break-after:avoid}'+
+    '.source-url{font-size:8pt;line-height:1.35;color:#595959;border-top:0.5pt solid #d9d9d9;padding-top:3pt;margin:10pt 0 0;word-break:break-all;overflow-wrap:anywhere}'+
+    '.source-url a{color:#595959;text-decoration:underline}'+
     'p{margin:0 0 8pt;text-indent:2em;text-align:justify;orphans:2;widows:2}'+
     'p.label{page-break-after:avoid;break-after:avoid}'+
     'p b{font-family:"SimHei","黑体",sans-serif;font-weight:normal}'+
@@ -3040,7 +3082,7 @@ function buildWordHtml(list,title,opts){
       }
     });
     var htmlUrl=caseExportUrl(a);
-    if(htmlUrl) body+='<p class="src">官方原文：<a href="'+esc(htmlUrl)+'">'+esc(htmlUrl)+'</a></p>';
+    if(htmlUrl) body+='<p class="src source-url">官方原文：<a href="'+esc(htmlUrl)+'">'+esc(htmlUrl)+'</a></p>';
   });
   return '<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" '+
     'xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">'+
@@ -3134,13 +3176,16 @@ function docxParagraphXml(text,style,opts){
   return '<w:p>'+pPr+boldPrefix+docxRunXml(text,boldWhole)+'</w:p>';
 }
 function docxUrlParagraphXml(url,relId,labelText){
-  var pPr='<w:pPr><w:spacing w:before="120" w:after="120" w:line="480" w:lineRule="exact"/>'+
-    '<w:wordWrap w:val="0"/></w:pPr>';
+  var pPr='<w:pPr><w:keepLines/>'+
+    '<w:pBdr><w:top w:val="single" w:sz="4" w:space="4" w:color="D9D9D9"/></w:pBdr>'+
+    '<w:spacing w:before="120" w:after="0" w:line="240" w:lineRule="auto"/>'+
+    '<w:wordWrap w:val="1"/></w:pPr>';
   var rPr='<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="仿宋_GB2312" w:cs="Times New Roman"/>'+
-    '<w:sz w:val="24"/><w:szCs w:val="24"/>';
+    '<w:color w:val="595959"/><w:sz w:val="16"/><w:szCs w:val="16"/>';
   var label='<w:r><w:rPr>'+rPr+'</w:rPr><w:t xml:space="preserve">'+docxXmlEscape(labelText||'官方原文：')+'</w:t></w:r>';
   var link='<w:r><w:rPr>'+rPr+'<w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr>'+
     '<w:t xml:space="preserve">'+docxXmlEscape(url)+'</w:t></w:r>';
+  link=link.replace('<w:color w:val="0563C1"/>','<w:color w:val="595959"/>');
   return '<w:p>'+pPr+label+'<w:hyperlink r:id="'+docxXmlEscape(relId)+'" w:history="1">'+link+'</w:hyperlink></w:p>';
 }
 function docxPageRunXml(text){
@@ -3503,10 +3548,46 @@ async function exportPDF(list,title,ok,fail,token){
     var SONG='"SimSun","Songti SC","Noto Serif CJK SC","Source Han Serif SC",serif';
     var HEI='"SimHei","Microsoft YaHei","Noto Sans CJK SC",sans-serif';
     var y=MT, used=0, pageIndex=1;
+    var caseTitleText='', caseSourceUrl='', caseFirstPage=true, caseFooterDrawn=false;
     function fontOf(size,bold){ return (bold?'700 ':'400 ')+size+'px '+(bold?HEI:SONG); }
     function paintPageNo(){
       ctx.font=fontOf(10.5,false); ctx.fillStyle='#333333'; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
       ctx.fillText('— '+pageIndex+' —',PW/2,PH-45.35);
+    }
+    function truncateCanvasText(text,size,bold,maxWidth){
+      var value=String(text||'');
+      if(ctx.measureText(value).width<=maxWidth) return value;
+      var ellipsis='…';
+      while(value.length>1 && ctx.measureText(value+ellipsis).width>maxWidth){
+        value=value.slice(0,-1);
+      }
+      return value+ellipsis;
+    }
+    function drawCaseHeader(){
+      if(!caseFirstPage||!caseTitleText) return;
+      ctx.save();
+      ctx.textBaseline='alphabetic'; ctx.textAlign='left';
+      ctx.font=fontOf(8.5,true); ctx.fillStyle='#595959';
+      var header=truncateCanvasText(caseTitleText,8.5,true,CW);
+      ctx.fillText(header,ML,MT-24);
+      ctx.strokeStyle='#D9D9D9'; ctx.lineWidth=0.6;
+      ctx.beginPath(); ctx.moveTo(ML,MT-13); ctx.lineTo(PW-MR,MT-13); ctx.stroke();
+      ctx.restore();
+    }
+    function drawCaseFooter(){
+      if(caseFooterDrawn||!caseSourceUrl) return;
+      caseFooterDrawn=true;
+      var lines=wrapBody('官方原文：'+caseSourceUrl,8,false,false);
+      var footerLineH=10, blockH=lines.length*footerLineH;
+      var lineY=PH-56-blockH;
+      ctx.save();
+      ctx.strokeStyle='#E5E5E5'; ctx.lineWidth=0.6;
+      ctx.beginPath(); ctx.moveTo(ML,lineY); ctx.lineTo(PW-MR,lineY); ctx.stroke();
+      ctx.font=fontOf(8,false); ctx.fillStyle='#595959'; ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+      lines.forEach(function(line,index){
+        ctx.fillText(line.toks.join(''),ML,lineY+8+index*footerLineH);
+      });
+      ctx.restore();
     }
     function flushPage(){
       paintPageNo();
@@ -3519,6 +3600,7 @@ async function exportPDF(list,title,ok,fail,token){
       ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,PW,PH);
       ctx.textBaseline='alphabetic'; ctx.textAlign='left';
       y=MT;
+      caseFirstPage=false;
     }
     function nextPage(){ flushPage(); pageIndex++; startPage(); }
     startPage();
@@ -3526,7 +3608,8 @@ async function exportPDF(list,title,ok,fail,token){
     var NO_LEAD="），。、；：！？％‰》」』”’…,.:;!?%)>";
     var NO_TRAIL="（《「『“‘([{";
     function tokenize(text){
-      var toks=[],m,re=/([A-Za-z0-9][A-Za-z0-9.\-_/&’']*)|[\s\S]/g;
+      /* URL 中的 /、.、-、?、=、& 等都作为可断点，避免长链接整体溢出。 */
+    var toks=[],m,re=/([A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)|(https?:|[\/?=&%._\-:])|[\s\S]/g;
       text=String(text||'').replace(/\r/g,'').replace(/\n+/g,' ');
       while((m=re.exec(text))) toks.push(m[0]);
       return toks;
@@ -3655,20 +3738,22 @@ async function exportPDF(list,title,ok,fail,token){
       /* 段后间距与 Word/安卓 PDF 保持一致，避免段落仅靠首行缩进区分。 */
       y+=8;
     }
-    putLine(title,22,'center',true); y+=lh*0.6; used+=0.6;
     for(var idx=0; idx<list.length; idx++){
       if(token&&token.cancelled) throw new Error('EXPORT_CANCELLED');
       var a=list[idx];
-      if(idx>0) nextPage();
+      if(idx>0){
+        drawCaseFooter();
+        nextPage();
+      }
       var titleText=a.label+'　'+a.title;
-      var titleLines=wrapBody(titleText,15,false,true).length;
+      var pdfUrl=caseExportUrl(a);
+      caseFirstPage=true;
+      caseFooterDrawn=false;
+      caseTitleText=titleText;
+      caseSourceUrl=pdfUrl;
+      drawCaseHeader();
+
       var metaRows=caseMetaRows(a);
-      var metaHeight=metaRows.reduce(function(sum,row){
-        return sum+layoutMetaRow(row).height+3;
-      },0)+4;
-      if(y+titleLines*lh+8+metaHeight+lh>BOTTOM+0.15) nextPage();
-      putLine(titleText,15,'left',true);
-      y+=4; used+=0.2;
       metaRows.forEach(drawMetaRow);
       y+=3;
       caseMetaExtraLines(a).forEach(putMetaExtra);
@@ -3686,14 +3771,10 @@ async function exportPDF(list,title,ok,fail,token){
           putLine(p,14,'left',true);
         }else putBody(p,14);
       });
-      var pdfUrl=caseExportUrl(a);
-      if(pdfUrl){
-        y+=lh*0.2;
-        putLine('官方原文：'+pdfUrl,9,'left',false,pdfUrl);
-      }
       if(idx%1===0) await yieldToUi();
     }
     if(token&&token.cancelled) throw new Error('EXPORT_CANCELLED');
+    drawCaseFooter();
     flushPage();
     ok(doc);
   }catch(e){

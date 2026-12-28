@@ -1,13 +1,13 @@
 {
-  "versionCode": 34,
+  "versionCode": 35,
   "versionName": "1.64",
   "date": "2026-12-28",
-  "changelog": "修复“全篇下载”“最高人民检察院全册下载”和“新增11条导出文件”因中文文件名被编码后找不到内置 PDF 的问题；分篇 Word 导出不受影响。",
-  "apkName": "guiding-cases-v1.64-code34.apk",
-  "size": 40774499,
-  "sha256": "deecf2cea1f97d370c835fe60ea1865a7f20cfdc0d7ce9a93faa69306824e530",
-  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code34/guiding-cases-v1.64-code34.apk",
-  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code34/guiding-cases-v1.64-code34.apk",
-  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code34/guiding-cases-v1.64-code34.apk",
+  "changelog": "修复分批导出时上一案例末尾混入下一案例标题的问题；PDF 改为每篇首页页眉显示案例标题、末页页脚显示来源网址。同时修复全篇、检察院全册和新增导出文件因中文文件名编码导致的下载失败。",
+  "apkName": "guiding-cases-v1.64-code35.apk",
+  "size": 40778595,
+  "sha256": "3b7b86520ecc62a362e7fcd6c8d2f2b1b78aa6bf7172812634e7d9180a7cc39f",
+  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code35/guiding-cases-v1.64-code35.apk",
+  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code35/guiding-cases-v1.64-code35.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code35/guiding-cases-v1.64-code35.apk",
   "force": false
 }
