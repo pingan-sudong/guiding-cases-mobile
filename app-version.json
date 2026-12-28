@@ -1,13 +1,13 @@
 {
-  "versionCode": 62,
-  "versionName": "2.12",
-  "date": "2026-12-28",
-  "changelog": "修复「本机下载目录」里的文件删不掉：删除改为传真实文件路径，不再传 FileProvider 的 content:// 地址。",
-  "apkName": "guiding-cases-v2.12-code62.apk",
-  "size": 19097715,
-  "sha256": "a7e956ca1844f2306f43cd74b98ea5340f0f75f5a1c8c732c017cd3b453b0f35",
-  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.12-code62/guiding-cases-v2.12-code62.apk",
-  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.12-code62/guiding-cases-v2.12-code62.apk",
-  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.12-code62/guiding-cases-v2.12-code62.apk",
+  "versionCode": 63,
+  "versionName": "2.13",
+  "date": "2026-12-29",
+  "changelog": "新增最高人民法院第51批指导性案例（286—291号，维护金融安全专题），案例总数 557 篇；内置整册 PDF/Word/Markdown 同步更新。",
+  "apkName": "guiding-cases-v2.13-code63.apk",
+  "size": 19306611,
+  "sha256": "f437caa05ad85d2f649ec623cc8417cf974ff6e262a9209fbc273405d3cc535f",
+  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.13-code63/guiding-cases-v2.13-code63.apk",
+  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.13-code63/guiding-cases-v2.13-code63.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.13-code63/guiding-cases-v2.13-code63.apk",
   "force": false
 }
