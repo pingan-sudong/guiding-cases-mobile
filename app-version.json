@@ -1,13 +1,13 @@
 {
-  "versionCode": 60,
-  "versionName": "2.10",
+  "versionCode": 61,
+  "versionName": "2.11",
   "date": "2026-12-28",
-  "changelog": "案例库 551 篇全部内置；整册 PDF/Word/MD 公文排版成品随包，点击即取、无需联网；修复大文件导出卡死。",
-  "apkName": "guiding-cases-v2.10-code60.apk",
+  "changelog": "更新下载的安装包会登记进“下载”记录，可直接删除（系统弹确认）；安装完成后提示条提供“删除安装包”。案例库 551 篇与整册成品仍全部内置。",
+  "apkName": "guiding-cases-v2.11-code61.apk",
   "size": 19097715,
-  "sha256": "f053df486628ab2c4dcfcb2ad855ea16152c51aecd78daf974a30db12328bf95",
-  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.10-code60/guiding-cases-v2.10-code60.apk",
-  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.10-code60/guiding-cases-v2.10-code60.apk",
-  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.10-code60/guiding-cases-v2.10-code60.apk",
+  "sha256": "0151d9e5dfb5582b9a090994427529d478a7d0fd81c7fd9f662a22f62314f2a7",
+  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.11-code61/guiding-cases-v2.11-code61.apk",
+  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.11-code61/guiding-cases-v2.11-code61.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.11-code61/guiding-cases-v2.11-code61.apk",
   "force": false
 }
