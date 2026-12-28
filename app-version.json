@@ -1,13 +1,13 @@
 {
-  "versionCode": 35,
+  "versionCode": 36,
   "versionName": "1.64",
   "date": "2026-12-28",
-  "changelog": "修复分批导出时上一案例末尾混入下一案例标题的问题；PDF 改为每篇首页页眉显示案例标题、末页页脚显示来源网址。同时修复全篇、检察院全册和新增导出文件因中文文件名编码导致的下载失败。",
-  "apkName": "guiding-cases-v1.64-code35.apk",
-  "size": 40778595,
-  "sha256": "3b7b86520ecc62a362e7fcd6c8d2f2b1b78aa6bf7172812634e7d9180a7cc39f",
-  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code35/guiding-cases-v1.64-code35.apk",
-  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code35/guiding-cases-v1.64-code35.apk",
-  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code35/guiding-cases-v1.64-code35.apk",
+  "changelog": "Word 与 PDF 页眉改为裁判文书式：案例名称最多两行，案例编号或案号在标题下方右对齐；每个案例独立分节，来源网址仅在末页页脚显示。",
+  "apkName": "guiding-cases-v1.64-code36.apk",
+  "size": 40786787,
+  "sha256": "88a056d699b4937757780c6a0b4153c30690218f6032ae8d2422a7665fb5f2c9",
+  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code36/guiding-cases-v1.64-code36.apk",
+  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code36/guiding-cases-v1.64-code36.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code36/guiding-cases-v1.64-code36.apk",
   "force": false
 }
