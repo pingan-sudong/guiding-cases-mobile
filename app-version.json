@@ -1,11 +1,13 @@
 {
-  "versionCode": 21,
-  "versionName": "1.5.6",
+  "versionCode": 22,
+  "versionName": "1.5.7",
   "date": "2026-12-28",
-  "changelog": "修复应用内版本检查因 isNative 类型判断错误而失败的问题。",
-  "apkName": "指导性案例库_v1.5.6_code21_覆盖升级.apk",
-  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.6-code21/guiding-cases-v1.5.6-code21.apk",
-  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.6-code21/guiding-cases-v1.5.6-code21.apk",
-  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.6-code21/guiding-cases-v1.5.6-code21.apk",
+  "changelog": "修复更新地址、安装包完整性校验、失效安装包重试和同版本误报更新。",
+  "apkName": "guiding-cases-v1.5.7-code22.apk",
+  "size": 37804476,
+  "sha256": "a195146e56d2fbe65199c0003df080976cdf11fc4e44f183762409dd06c21f07",
+  "url": "https://aka.doubaocdn.com/s/jImaJwpcHd",
+  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.7-code22/guiding-cases-v1.5.7-code22.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.5.7-code22/guiding-cases-v1.5.7-code22.apk",
   "force": false
 }
