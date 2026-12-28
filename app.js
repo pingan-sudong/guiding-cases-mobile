@@ -2994,28 +2994,57 @@ function smartLayoutCase(original,opts){
   a.layoutVersion=3;
   return a;
 }
-function prepareExportList(list,opts){
-  opts=opts||{};
-  var globalNextById={};
-  if(typeof S==='object' && S && Array.isArray(S.articles)){
-    S.articles.forEach(function(article,index){
-      if(article && article.id && S.articles[index+1]){
-        globalNextById[article.id]=S.articles[index+1];
-      }
+function gcYieldToUi(){
+  return new Promise(function(resolve){ setTimeout(resolve,0); });
+}
+async function gcProcessBatches(total,batchSize,onBatch,onProgress){
+  batchSize=Math.max(1,parseInt(batchSize,10)||20);
+  for(var start=0;start<total;start+=batchSize){
+    var end=Math.min(total,start+batchSize);
+    if(onBatch) await onBatch(start,end);
+    if(onProgress) onProgress(end,total);
+    if(end<total) await gcYieldToUi();
+  }
+}
+function buildNextIdMap(articles){
+  var map={};
+  if(Array.isArray(articles)){
+    articles.forEach(function(article,index){
+      if(article&&article.id&&articles[index+1]) map[article.id]=articles[index+1];
     });
   }
-  return (list||[]).map(function(original,index){
-    var a=Object.assign({},original);
-    a.paragraphs=(a.paragraphs||[]).slice();
-    if(opts.includeNotes) a.paragraphs=exportNoteParagraphs(a);
+  return map;
+}
+function prepareOneExportCase(original,index,list,globalNextById,opts){
+  var a=Object.assign({},original);
+  a.paragraphs=(a.paragraphs||[]).slice();
+  if(opts.includeNotes) a.paragraphs=exportNoteParagraphs(a);
 
-    var nextOriginal=(list||[])[index+1] || globalNextById[a.id] || null;
-    var exportOpts=Object.assign({},opts,{
-      nextTitle:nextOriginal?smartCaseTitle(nextOriginal):'',
-      nextLabel:nextOriginal?smartCaseLabel(nextOriginal):''
-    });
-    return smartLayoutCase(a,exportOpts);
+  var nextOriginal=(list||[])[index+1] || globalNextById[a.id] || null;
+  var exportOpts=Object.assign({},opts,{
+    nextTitle:nextOriginal?smartCaseTitle(nextOriginal):'',
+    nextLabel:nextOriginal?smartCaseLabel(nextOriginal):''
   });
+  return smartLayoutCase(a,exportOpts);
+}
+function prepareExportList(list,opts){
+  opts=opts||{};
+  var globalNextById=buildNextIdMap(typeof S==='object'&&S?S.articles:null);
+  return (list||[]).map(function(original,index){
+    return prepareOneExportCase(original,index,list,globalNextById,opts);
+  });
+}
+async function prepareExportListAsync(list,opts,onProgress){
+  opts=opts||{};
+  list=list||[];
+  var globalNextById=buildNextIdMap(typeof S==='object'&&S?S.articles:null);
+  var result=new Array(list.length);
+  await gcProcessBatches(list.length,20,async function(start,end){
+    for(var i=start;i<end;i++){
+      result[i]=prepareOneExportCase(list[i],i,list,globalNextById,opts);
+    }
+  },onProgress);
+  return result;
 }
 function markdownTableCell(value){
   return String(value==null?'':value)
@@ -3042,26 +3071,40 @@ function buildMarkdownMeta(a){
   }
   return lines.join('\n');
 }
-function buildMD(list,title,opts){
-  opts=opts||{};
-  var clean=opts.version==='clean';
+function buildMarkdownCase(a,i){
+  var s='## '+(i+1)+'. '+a.label+'　'+a.title+'\n\n';
+  s+=buildMarkdownMeta(a)+'\n\n';
+  var mdUrl=caseExportUrl(a);
+  if(mdUrl) s+='**官方原文：** ['+mdUrl+']('+mdUrl+')\n\n';
+  (a.paragraphs||[]).forEach(function(raw,pi){
+    var p=caseParagraphText(a,pi,raw,'markdown');
+    if(/^【[^】]+】$/.test(raw)) s+='\n**'+p+'**\n\n';
+    else s+=p+'\n\n';
+  });
+  return s+'---\n\n';
+}
+function markdownHeader(title,list,clean){
   var s='# '+title+'\n\n';
   if(!clean){
     s+='> 来源：最高人民法院 / 最高人民检察院官网 · 指导性案例库 · 共 '+list.length+' 篇\n\n';
   }
-  s+='---\n\n';
-  list.forEach(function(a,i){
-    s+='## '+(i+1)+'. '+a.label+'　'+a.title+'\n\n';
-    s+=buildMarkdownMeta(a)+'\n\n';
-    var mdUrl=caseExportUrl(a);
-    if(mdUrl) s+='**官方原文：** ['+mdUrl+']('+mdUrl+')\n\n';
-    (a.paragraphs||[]).forEach(function(raw,pi){
-      var p=caseParagraphText(a,pi,raw,'markdown');
-      if(/^【[^】]+】$/.test(raw)) s+='\n**'+p+'**\n\n';
-      else s+=p+'\n\n';
-    });
-    s+='---\n\n';
-  });
+  return s+'---\n\n';
+}
+function buildMD(list,title,opts){
+  opts=opts||{};
+  var s=markdownHeader(title,list,opts.version==='clean');
+  list.forEach(function(a,i){ s+=buildMarkdownCase(a,i); });
+  return s;
+}
+async function buildMDAsync(list,title,opts,onProgress){
+  opts=opts||{};
+  list=list||[];
+  var s=markdownHeader(title,list,opts.version==='clean');
+  await gcProcessBatches(list.length,20,async function(start,end){
+    var chunk='';
+    for(var i=start;i<end;i++) chunk+=buildMarkdownCase(list[i],i);
+    s+=chunk;
+  },onProgress);
   return s;
 }
 function buildHtmlMeta(a){
@@ -3334,76 +3377,108 @@ function docxSectionPropertiesXml(headerRid,footerRid){
     '<w:pgNumType w:start="1"/>'+
     '</w:sectPr>';
 }
-function buildDocxDocumentXml(list,title,opts){
-  opts=opts||{};
-  var xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
-    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '+
-    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>';
-  var parts=[
-    {name:'word/header0.xml',content:docxEmptyHeaderXml()}
-  ];
-  var sectionIds=[];
+function buildDocxCaseParts(a,i,isLast){
+  var headerRid='rIdH'+(i+1);
+  var footerRid='rIdF'+(i+1);
+  var caseNoField=(caseMetaFields(a).filter(function(field){return field.label==='案号';})[0]||{}).value||'';
+  if(/^[\s—\-－—]+$/.test(caseNoField)) caseNoField='';
+  var headerNumber=[a.label||'',caseNoField].filter(Boolean).join('　');
+  var headerPart={
+    name:'word/header'+(i+1)+'.xml',
+    content:docxCaseHeaderXml((a.title||'').trim(),headerNumber)
+  };
+  var footerPart={
+    name:'word/footer'+(i+1)+'.xml',
+    content:docxCaseFooterXml(caseExportUrl(a))
+  };
 
-  list.forEach(function(a,i){
-    var headerRid='rIdH'+(i+1);
-    var footerRid='rIdF'+(i+1);
-    sectionIds.push({headerRid:headerRid,footerRid:footerRid});
-    var caseNoField=(caseMetaFields(a).filter(function(field){return field.label==='案号';})[0]||{}).value||'';
-    if(/^[\s—\-－—]+$/.test(caseNoField)) caseNoField='';
-    var headerNumber=[a.label||'',caseNoField].filter(Boolean).join('　');
-    parts.push({
-      name:'word/header'+(i+1)+'.xml',
-      content:docxCaseHeaderXml((a.title||'').trim(),headerNumber)
-    });
-    parts.push({
-      name:'word/footer'+(i+1)+'.xml',
-      content:docxCaseFooterXml(caseExportUrl(a))
-    });
-
-    var caseXml=[];
-    /* 案号/案例编号已移至首页页眉右下方，正文元信息不再重复。 */
-    var metaRows=caseMetaRows(a).map(function(row){
-      return row.filter(function(field){return field.label!=='案号';});
-    });
-    metaRows.forEach(function(row,rowIndex){
-      caseXml.push(docxMetaParagraphXml(row,rowIndex===metaRows.length-1));
-    });
-    caseMetaExtraLines(a).forEach(function(line){
-      caseXml.push(docxParagraphXml(line,'Meta',{
-        keepNext:true,
-        jc:'left',
-        spacing:'<w:spacing w:before="0" w:after="40" w:line="360" w:lineRule="exact"/>'
-      }));
-    });
-    (a.paragraphs||[]).forEach(function(raw,pi){
-      var p=caseParagraphText(a,pi,String(raw||'').trim(),'text');
-      if(!p) return;
-      var labelOnly=/^【[^】]+】$/.test(String(raw||'').trim());
-      caseXml.push(docxParagraphXml(p,null,{
-        body:true,
-        keepNext:labelOnly,
-        spacing:'<w:spacing w:before="0" w:after="160" w:line="560" w:lineRule="exact"/>',
-        indent:{firstLineChars:200,firstLine:640}
-      }));
-    });
-
-    var sectPr=docxSectionPropertiesXml(headerRid,footerRid);
-    if(i<list.length-1){
-      var lastIndex=caseXml.length-1;
-      var lastParagraph=caseXml[lastIndex]||'';
-      if(lastParagraph.indexOf('</w:pPr>')>=0){
-        caseXml[lastIndex]=lastParagraph.replace('</w:pPr>',sectPr+'</w:pPr>');
-      }else{
-        caseXml.push('<w:p><w:pPr>'+sectPr+'</w:pPr></w:p>');
-      }
-    }
-    xml+=caseXml.join('');
+  var caseXml=[];
+  /* 案号/案例编号已移至首页页眉右下方，正文元信息不再重复。 */
+  var metaRows=caseMetaRows(a).map(function(row){
+    return row.filter(function(field){return field.label!=='案号';});
+  });
+  metaRows.forEach(function(row,rowIndex){
+    caseXml.push(docxMetaParagraphXml(row,rowIndex===metaRows.length-1));
+  });
+  caseMetaExtraLines(a).forEach(function(line){
+    caseXml.push(docxParagraphXml(line,'Meta',{
+      keepNext:true,
+      jc:'left',
+      spacing:'<w:spacing w:before="0" w:after="40" w:line="360" w:lineRule="exact"/>'
+    }));
+  });
+  (a.paragraphs||[]).forEach(function(raw,pi){
+    var p=caseParagraphText(a,pi,String(raw||'').trim(),'text');
+    if(!p) return;
+    var labelOnly=/^【[^】]+】$/.test(String(raw||'').trim());
+    caseXml.push(docxParagraphXml(p,null,{
+      body:true,
+      keepNext:labelOnly,
+      spacing:'<w:spacing w:before="0" w:after="160" w:line="560" w:lineRule="exact"/>',
+      indent:{firstLineChars:200,firstLine:640}
+    }));
   });
 
+  var sectPr=docxSectionPropertiesXml(headerRid,footerRid);
+  if(!isLast){
+    var lastIndex=caseXml.length-1;
+    var lastParagraph=caseXml[lastIndex]||'';
+    if(lastParagraph.indexOf('</w:pPr>')>=0){
+      caseXml[lastIndex]=lastParagraph.replace('</w:pPr>',sectPr+'</w:pPr>');
+    }else{
+      caseXml.push('<w:p><w:pPr>'+sectPr+'</w:pPr></w:p>');
+    }
+  }
+  return {
+    headerPart:headerPart,
+    footerPart:footerPart,
+    section:{headerRid:headerRid,footerRid:footerRid},
+    xml:caseXml.join('')
+  };
+}
+function docxDocumentHeaderXml(){
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '+
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>';
+}
+function finishDocxDocumentXml(xml,sectionIds){
   var finalSection=sectionIds[sectionIds.length-1]||{headerRid:'rIdH1',footerRid:'rIdF1'};
   xml+=docxSectionPropertiesXml(finalSection.headerRid,finalSection.footerRid);
   xml+='</w:body></w:document>';
-  return {xml:xml,rels:[],parts:parts};
+  return xml;
+}
+function buildDocxDocumentXml(list,title,opts){
+  opts=opts||{};
+  var xml=docxDocumentHeaderXml();
+  var parts=[{name:'word/header0.xml',content:docxEmptyHeaderXml()}];
+  var sectionIds=[];
+
+  list.forEach(function(a,i){
+    var one=buildDocxCaseParts(a,i,i===list.length-1);
+    parts.push(one.headerPart,one.footerPart);
+    sectionIds.push(one.section);
+    xml+=one.xml;
+  });
+
+  return {xml:finishDocxDocumentXml(xml,sectionIds),rels:[],parts:parts};
+}
+async function buildDocxDocumentXmlAsync(list,title,opts,onProgress){
+  opts=opts||{};
+  list=list||[];
+  var xml=docxDocumentHeaderXml();
+  var parts=[{name:'word/header0.xml',content:docxEmptyHeaderXml()}];
+  var sectionIds=[];
+  await gcProcessBatches(list.length,10,async function(start,end){
+    var chunkXml='';
+    for(var i=start;i<end;i++){
+      var one=buildDocxCaseParts(list[i],i,i===list.length-1);
+      parts.push(one.headerPart,one.footerPart);
+      sectionIds.push(one.section);
+      chunkXml+=one.xml;
+    }
+    xml+=chunkXml;
+  },onProgress);
+  return {xml:finishDocxDocumentXml(xml,sectionIds),rels:[],parts:parts};
 }
 function buildDocxStylesXml(){
   var bodyFont='仿宋_GB2312';
@@ -3501,8 +3576,62 @@ function buildZipBlob(entries){
     type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   });
 }
-function buildDocxBlob(list,title,opts){
-  var docxParts=buildDocxDocumentXml(list,title,opts);
+async function buildZipBlobAsync(entries,onProgress){
+  var localParts=[], centralParts=[], offset=0;
+  var now=new Date();
+  var dosTime=((now.getHours()<<11)|(now.getMinutes()<<5)|Math.floor(now.getSeconds()/2))&0xFFFF;
+  var dosDate=(((now.getFullYear()-1980)<<9)|((now.getMonth()+1)<<5)|now.getDate())&0xFFFF;
+  for(var entryIndex=0;entryIndex<entries.length;entryIndex++){
+    var entry=entries[entryIndex];
+    var nameBytes=docxUtf8Bytes(entry.name);
+    var data=docxUtf8Bytes(entry.content);
+    var crc=docxCrc32(data);
+    var local=new ArrayBuffer(30), lv=new DataView(local);
+    lv.setUint32(0,0x04034b50,true);
+    lv.setUint16(4,20,true);
+    lv.setUint16(6,0x0800,true);
+    lv.setUint16(8,0,true);
+    lv.setUint16(10,dosTime,true);
+    lv.setUint16(12,dosDate,true);
+    lv.setUint32(14,crc,true);
+    lv.setUint32(18,data.length,true);
+    lv.setUint32(22,data.length,true);
+    lv.setUint16(26,nameBytes.length,true);
+    lv.setUint16(28,0,true);
+    localParts.push(local,nameBytes,data);
+    var central=new ArrayBuffer(46), cv=new DataView(central);
+    cv.setUint32(0,0x02014b50,true);
+    cv.setUint16(4,20,true);
+    cv.setUint16(6,20,true);
+    cv.setUint16(8,0x0800,true);
+    cv.setUint16(10,0,true);
+    cv.setUint16(12,dosTime,true);
+    cv.setUint16(14,dosDate,true);
+    cv.setUint32(16,crc,true);
+    cv.setUint32(20,data.length,true);
+    cv.setUint32(24,data.length,true);
+    cv.setUint16(28,nameBytes.length,true);
+    cv.setUint32(42,offset,true);
+    centralParts.push(central,nameBytes);
+    offset+=local.byteLength+nameBytes.length+data.length;
+    if(entryIndex%25===24){
+      if(onProgress) onProgress(entryIndex+1,entries.length,'zip');
+      await gcYieldToUi();
+    }
+  }
+  var centralSize=centralParts.reduce(function(sum,p){return sum+p.byteLength;},0);
+  var eocd=new ArrayBuffer(22), ev=new DataView(eocd);
+  ev.setUint32(0,0x06054b50,true);
+  ev.setUint16(8,entries.length,true);
+  ev.setUint16(10,entries.length,true);
+  ev.setUint32(12,centralSize,true);
+  ev.setUint32(16,offset,true);
+  if(onProgress) onProgress(entries.length,entries.length,'zip');
+  return new Blob(localParts.concat(centralParts,[eocd]),{
+    type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  });
+}
+function buildDocxEntries(docxParts){
   var externalRels=(docxParts.rels||[]).map(function(r){
     return '<Relationship Id="'+docxXmlEscape(r.id)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="'+docxXmlEscape(r.target)+'" TargetMode="External"/>';
   }).join('');
@@ -3521,7 +3650,7 @@ function buildDocxBlob(list,title,opts){
       : 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer';
     return '<Relationship Id="rId'+prefix+match[2]+'" Type="'+type+'" Target="'+docxXmlEscape(match[1]+match[2]+'.xml')+'"/>';
   }).join('');
-  return buildZipBlob([
+  return [
     {name:'[Content_Types].xml',content:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'+
@@ -3548,7 +3677,20 @@ function buildDocxBlob(list,title,opts){
       '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+
       '<w:updateFields w:val="true"/>'+
       '</w:settings>'}
-  ].concat(docxParts.parts||[], [{name:'word/document.xml',content:docxParts.xml}]));
+  ].concat(docxParts.parts||[], [{name:'word/document.xml',content:docxParts.xml}]);
+}
+function buildDocxBlob(list,title,opts){
+  var docxParts=buildDocxDocumentXml(list,title,opts);
+  return buildZipBlob(buildDocxEntries(docxParts));
+}
+async function buildDocxBlobAsync(list,title,opts,onProgress){
+  var docxParts=await buildDocxDocumentXmlAsync(list,title,opts,function(done,total){
+    if(onProgress) onProgress(done,total,'xml');
+  });
+  var entries=buildDocxEntries(docxParts);
+  return await buildZipBlobAsync(entries,function(done,total){
+    if(onProgress) onProgress(done,total,'zip');
+  });
 }
 function showPdfPrintBlocked(fileName,htmlUrl,meta){
   openModal('<h3>请在打印窗口中另存 PDF</h3>'+
@@ -3955,6 +4097,10 @@ function openModal(html){
   $('mask').classList.add('show');
 }
 function closeModal(){ $('mask').classList.remove('show'); $('modal').className='modal'; }
+function exportPrepareSignature(ids,genOptions){
+  return (ids||[]).join(',')+'|'+(genOptions&&genOptions.version||'annotated')+'|'+
+    (genOptions&&genOptions.includeNotes?1:0);
+}
 function exportOrg(org,fmt,opts){
   opts=opts||{};
   var ids=orgExportIds(org);
@@ -3988,8 +4134,25 @@ function exportOrg(org,fmt,opts){
 async function exportPdfBatches(ids,opts){
   opts=opts||{};
   var rawList=ids.map(function(id){ return S.articles.filter(function(x){return x.id===id;})[0]; }).filter(Boolean);
-  var allList=prepareExportList(rawList,opts);
-  if(!allList.length){ toast('没有可导出的案例','','!'); return; }
+  openModal('<h3>正在准备 PDF</h3><p class="sub">正在整理导出正文；完成后会按每批最多 50 篇生成。</p>'+
+    '<div class="export-progress"><div class="export-progress-bar" id="pdfPrepareBar" style="width:2%"></div></div>'+
+    '<div class="env-tip" id="batchProgress">0%</div>');
+  await gcYieldToUi();
+  var allList;
+  try{
+    allList=await prepareExportListAsync(rawList,opts,function(done,total){
+      var pct=total?Math.round(done/total*100):0;
+      var bar=$('pdfPrepareBar'), text=$('batchProgress');
+      if(bar) bar.style.width=pct+'%';
+      if(text) text.textContent='正在整理 '+done+' / '+total+' 篇（'+pct+'%）';
+    });
+  }catch(err){
+    closeModal();
+    clog('PDF 分批整理失败：'+((err&&err.stack)||err));
+    toast('PDF 生成准备失败','可减少每批篇数或改用 Word/Markdown','!');
+    return;
+  }
+  if(!allList.length){ closeModal(); toast('没有可导出的案例','','!'); return; }
   var size=Math.min(50,Math.max(1,parseInt(opts.batchSize,10)||50));
   var total=Math.ceil(allList.length/size), token={cancelled:false};
   var nativePdf=GCFile.supported&&(GCFile.hasMethod('generatePdf')||GCFile.hasMethod('generatePdfFromCache'));
@@ -4058,7 +4221,7 @@ async function exportPdfBatches(ids,opts){
       renderDownloads();
     }
     closeModal();
-    if(!opts.dynamic){ S.selected.clear(); renderSelbar(); renderList(); }
+    if(!opts.dynamic&&!opts.preserveSelection){ S.selected.clear(); renderSelbar(); renderList(); }
     if(token.cancelled){
       toast('已取消后续批次','已保存 '+saved+' 个 PDF；当前批次若已生成会保留','!');
     }else{
@@ -4132,7 +4295,7 @@ function finishGeneratedExport(blob,name,size,meta){
     org:meta.org||'',fmt:meta.fmt||'',scope:meta.scope||'',src:sourceLabel
   });
   clog('前端导出 '+name+'（'+(meta.count||0)+' 篇）');
-  if(!meta.dynamic){
+  if(!meta.dynamic&&!meta.preserveSelection){
     S.selected.clear(); renderSelbar(); renderList();
   }
   S.dlHistoryPage=1;
@@ -4153,7 +4316,7 @@ function finishNativeExport(requestedName,res,meta){
     count:meta.count||0,status:'saved'
   });
   clog('安卓原生导出 '+actual+'（'+(meta.count||0)+' 篇）');
-  if(!meta.dynamic){
+  if(!meta.dynamic&&!meta.preserveSelection){
     S.selected.clear(); renderSelbar(); renderList();
   }
   closeModal();
@@ -4161,28 +4324,48 @@ function finishNativeExport(requestedName,res,meta){
   showNativeFileActions(actual,res,meta);
 }
 async function generateNativeOffice(kind,title,name,list,onProgress,token){
-  var nativeList=(list||[]).map(function(caseItem){
-    var copy=Object.assign({},caseItem);
-    copy.paragraphs=(copy.paragraphs||[]).map(function(paragraph,index){
-      return caseParagraphText(copy,index,paragraph,'text');
-    });
-    return copy;
-  });
-  var json=JSON.stringify(nativeList);
+  list=list||[];
   var taskId='gc_'+kind+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
   if(token) token.taskId=taskId;
-  var useCache=json.length>120000&&GCFile.hasMethod('writeCacheChunk')&&GCFile.hasMethod('saveCacheAs')&&
+  var cacheReady=GCFile.hasMethod('writeCacheChunk')&&GCFile.hasMethod('saveCacheAs')&&
     (kind==='pdf'?GCFile.hasMethod('generatePdfFromCache'):GCFile.hasMethod('generateDocxFromCache'));
+  var useCache=cacheReady&&list.length>10;
+  var cacheId=useCache?(kind+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8)):'';
+  var nativeList=[];
+  var json='';
   if(useCache){
-    var cacheId=kind+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
-    await GCFile.writeTextInChunks(cacheId,json,onProgress,function(){
-      return token&&token.cancelled;
-    });
+    await GCFile.writeCacheChunk(cacheId,'[',false);
+  }
+  await gcProcessBatches(list.length,20,async function(start,end){
+    var itemJsons=[];
+    for(var i=start;i<end;i++){
+      var source=list[i]||{};
+      var copy=Object.assign({},source);
+      copy.paragraphs=(copy.paragraphs||[]).map(function(paragraph,index){
+        return caseParagraphText(copy,index,paragraph,'text');
+      });
+      if(useCache) itemJsons.push(JSON.stringify(copy));
+      else nativeList.push(copy);
+    }
+    if(useCache){
+      await GCFile.writeCacheChunk(cacheId,(start>0?',':'')+itemJsons.join(','),true);
+    }
+    if(onProgress) onProgress(end,list.length,'prepare');
+    if(token&&token.cancelled) throw new Error('CANCELLED');
+  },function(done,total){
+    if(onProgress) onProgress(done,total,'prepare');
+  });
+  if(useCache){
+    await GCFile.writeCacheChunk(cacheId,']',true);
     if(token&&token.cancelled) throw new Error('CANCELLED');
     return kind==='pdf'
       ? GCFile.generatePdfFromCache(title,name,cacheId,taskId)
       : GCFile.generateDocxFromCache(title,name,cacheId,taskId);
   }
+  await gcYieldToUi();
+  json=JSON.stringify(nativeList);
+  if(token&&token.cancelled) throw new Error('CANCELLED');
+  if(onProgress) onProgress(list.length,list.length,'serialize');
   return kind==='pdf'
     ? GCFile.generatePdf(title,name,json,taskId)
     : GCFile.generateDocx(title,name,json,taskId);
@@ -4247,7 +4430,7 @@ async function exportTextNativeOrBlob(content,name,meta,mime,blobType){
     }
   }
 }
-function doExport(ids,fmt,opts){
+async function doExport(ids,fmt,opts){
   opts=opts||{};
   if(fmt==='csv') fmt='md';
   fmt=fmt||S.fmt||(GCFile.isNative?'docx':'pdf');
@@ -4261,11 +4444,33 @@ function doExport(ids,fmt,opts){
     toast('有 '+missing.length+' 篇不在当前数据中','请先同步数据、重新勾选后再导出；不会静默少导。','!');
     return;
   }
+  var exportToken=(S.__exportToken=(S.__exportToken||0)+1);
   var rawList=S.exportIds.map(function(id){ return byId[id]; });
   var version=opts.version||S.exportOpts.version||'annotated';
   var includeNotes=!!(opts.includeNotes||S.exportOpts.includeNotes);
-  var genOptions={version:version,includeNotes:includeNotes};
-  var list=prepareExportList(rawList,genOptions);
+  var genOptions={version:version,includeNotes:includeNotes,preserveSelection:!!opts.preserveSelection};
+  var prepareSignature=exportPrepareSignature(S.exportIds,genOptions);
+  openModal('<h3>正在准备导出</h3><p class="sub">正在整理案例正文、元信息和来源链接，长篇导出会分块处理。</p>'+
+    '<div class="export-progress"><div class="export-progress-bar" id="prepareBar" style="width:2%"></div></div>'+
+    '<p class="dl-note" id="prepareText">0%</p>');
+  await gcYieldToUi();
+  var list;
+  try{
+    list=await prepareExportListAsync(rawList,genOptions,function(done,total){
+      var bar=$('prepareBar'), text=$('prepareText');
+      var pct=total?Math.round(done/total*100):0;
+      if(bar) bar.style.width=pct+'%';
+      if(text) text.textContent='正在整理 '+done+' / '+total+' 篇（'+pct+'%）';
+    });
+  }catch(err){
+    if(exportToken===S.__exportToken) closeModal();
+    clog('导出前整理失败：'+((err&&err.stack)||err));
+    toast('导出准备失败','可减少范围后重试，或改用 Markdown 导出','!');
+    return;
+  }
+  if(exportToken!==S.__exportToken) return;
+  var preparedList=list;
+  var preparedSignature=prepareSignature;
   var n=list.length, all=n===S.articles.length;
   var pdfBatchSizes=[10,20,30,50];
   var savedBatchSize=parseInt(LS.get('gc_pdf_batch_size',50),10);
@@ -4411,7 +4616,7 @@ function doExport(ids,fmt,opts){
     }
     closeModal();
   };
-  $('exGo').onclick=function(){
+  $('exGo').onclick=async function(){
     var exBtn=$('exGo');
     if(exBtn.disabled) return;
     var pendingBatchSize=currentPdfBatchSize();
@@ -4433,8 +4638,30 @@ function doExport(ids,fmt,opts){
     if($('exNotes')) includeNotes=$('exNotes').checked;
     S.exportOpts.version=version;
     S.exportOpts.includeNotes=includeNotes;
-    genOptions={version:version,includeNotes:includeNotes};
-    list=prepareExportList(rawList,genOptions);
+    genOptions={version:version,includeNotes:includeNotes,preserveSelection:!!opts.preserveSelection};
+    var restoreExButton=function(){
+      var b=$('exGo');
+      if(b){ b.disabled=false; b.textContent='开始生成 '+String(S.fmt||'').toUpperCase(); }
+    };
+    var nextSignature=exportPrepareSignature(S.exportIds,genOptions);
+    if(nextSignature!==preparedSignature){
+      exBtn.textContent='正在整理案例 0%';
+      try{
+        list=await prepareExportListAsync(rawList,genOptions,function(done,total){
+          exBtn.textContent='正在整理案例 '+Math.round(done/total*100)+'%';
+        });
+        preparedList=list;
+        preparedSignature=nextSignature;
+        n=list.length;
+      }catch(prepareErr){
+        clog('导出前整理失败：'+((prepareErr&&prepareErr.stack)||prepareErr));
+        restoreExButton();
+        toast('导出准备失败','可减少范围后重试，或改用 Markdown 导出','!');
+        return;
+      }
+    }else{
+      list=preparedList;
+    }
     var rawName=$('exName')? $('exName').value:nameBase;
     var nameStem=stripExt(rawName);
     var appendVersionSuffix=opts.versionSuffix===true||nameStem===defaultBase;
@@ -4497,14 +4724,21 @@ function doExport(ids,fmt,opts){
       }
     }else if(S.fmt==='md'){
       try{
-        var md=buildMD(list,title.replace(/^导出/,''),genOptions);
+        exBtn.textContent='正在生成 Markdown…';
+        var md=await buildMDAsync(list,title.replace(/^导出/,''),genOptions,function(done,total){
+          exBtn.textContent='正在生成 Markdown '+Math.round(done/total*100)+'%';
+        });
         var mdMeta=Object.assign({count:n,org:opts.org,fmt:'md',dynamic:opts.dynamic,src:opts.src,regen:regen},genOptions);
         exportTextNativeOrBlob(md,t,mdMeta,'text/markdown;charset=utf-8','text/markdown;charset=utf-8');
         toast('MD 正在保存',n+' 篇；完成后可直接打开或分享','✓');
       }catch(e){ restoreExButton(); toast('MD 生成失败',e.message||String(e),'!'); }
     }else if(S.fmt==='docx'&&!nativeDocxReady){
       try{
-        var docxBlob=buildDocxBlob(list,title.replace(/^导出/,''),genOptions);
+        exBtn.textContent='正在排版 Word…';
+        var docxBlob=await buildDocxBlobAsync(list,title.replace(/^导出/,''),genOptions,function(done,total,phase){
+          if(phase==='zip') exBtn.textContent='正在压缩打包 Word…';
+          else exBtn.textContent='正在排版 Word '+Math.round(done/total*100)+'%';
+        });
         var docxMeta=Object.assign({count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,src:opts.src,regen:regen},genOptions);
         finishGeneratedExport(docxBlob,t,docxBlob.size,docxMeta);
         toast('Word 正在保存',n+' 篇；生成的是标准 DOCX 文件','✓');
@@ -4525,18 +4759,21 @@ function doExport(ids,fmt,opts){
     }else if(S.fmt==='docx'){
       var nativeToken={cancelled:false};
       activePdfExport=nativeToken;
-      $('exGo').textContent='正在用系统排版生成 Word…';
-      generateNativeOffice('docx',title.replace(/^导出/,''),t,list,function(done,total){
-        $('exGo').textContent='正在写入案例 '+Math.round(done/total*100)+'%';
+      exBtn.textContent='正在整理 Word 0%';
+      generateNativeOffice('docx',title.replace(/^导出/,''),t,list,function(done,total,phase){
+        var pct=Math.round(done/total*100);
+        exBtn.textContent=phase==='write'
+          ? '正在写入案例 '+pct+'%'
+          : '正在整理案例 '+pct+'%';
       },nativeToken).then(function(res){
         activePdfExport=null;
         var meta=Object.assign({count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,src:opts.src,regen:regen},genOptions);
         finishNativeExport(t,res,meta);
         toast('Word 已生成',n+' 篇；已保存到下载目录','✓');
-      }).catch(function(err){
+      }).catch(async function(err){
         activePdfExport=null;
-        $('exGo').disabled=false;
-        $('exGo').textContent='重试生成 Word';
+        exBtn.disabled=false;
+        exBtn.textContent='重试生成 Word';
         var message=(err&&err.message)||String(err);
         clog('Word 原生生成失败：'+message);
         if(err&&/CANCELLED|取消/i.test(message)){
@@ -4546,7 +4783,12 @@ function doExport(ids,fmt,opts){
         }
         try{
           clog('改用网页本地 DOCX 生成兜底');
-          var fallbackBlob=buildDocxBlob(list,title.replace(/^导出/,''),genOptions);
+          exBtn.disabled=true;
+          exBtn.textContent='正在排版 Word…';
+          var fallbackBlob=await buildDocxBlobAsync(list,title.replace(/^导出/,''),genOptions,function(done,total,phase){
+            if(phase==='zip') exBtn.textContent='正在压缩打包 Word…';
+            else exBtn.textContent='正在排版 Word '+Math.round(done/total*100)+'%';
+          });
           var fallbackMeta=Object.assign({count:n,org:opts.org,fmt:'docx',dynamic:opts.dynamic,src:opts.src,regen:regen,compat:true},genOptions);
           finishGeneratedExport(fallbackBlob,t,fallbackBlob.size,fallbackMeta);
           toast('已生成 Word 文件','若系统未自动下载，可在文件面板保存或分享','✓');
@@ -4566,7 +4808,7 @@ function doExport(ids,fmt,opts){
       });
     }else{
       try{
-        var fallbackMd=buildMD(list,title.replace(/^导出/,''),genOptions);
+        var fallbackMd=await buildMDAsync(list,title.replace(/^导出/,''),genOptions);
         var fallbackMeta=Object.assign({count:n,org:opts.org,fmt:'md',dynamic:opts.dynamic,src:opts.src,regen:regen},genOptions);
         exportTextNativeOrBlob(fallbackMd,t.replace(/\.[^.]+$/,'.md'),fallbackMeta,
           'text/markdown;charset=utf-8','text/markdown;charset=utf-8');
@@ -5219,9 +5461,9 @@ function bind(){
   });
   $('reader').addEventListener('scroll',scheduleReaderProgress,{passive:true});
   $('selClear').onclick=function(){ S.selected.clear(); renderList(); renderSelbar(); };
-  $('selPdf').onclick=function(){ doExport(null,'pdf'); };
-  $('selDocx').onclick=function(){ doExport(null,'docx'); };
-  $('selMd').onclick=function(){ doExport(null,'md'); };
+  $('selExport').onclick=function(){
+    doExport(null,S.fmt||'pdf',{dynamic:true,preserveSelection:true});
+  };
   $('exportNotesBtn').onclick=downloadNotesMarkdown;
   var exportFavMdBtn=$('exportFavMdBtn');
   if(exportFavMdBtn) exportFavMdBtn.onclick=downloadFavoritesMarkdown;

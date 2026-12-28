@@ -470,6 +470,7 @@ details.more[open] summary::before{content:'▾ '}
 .sbtn.pdf{background:#FBEDED;border-color:#F4D4D4;color:#C0392B;font-weight:600;flex:1}
 .sbtn.docx{background:#EAF1FB;border-color:#CFE0F7;color:#2B579A;font-weight:600;flex:1}
 .sbtn.md{background:#F0EAF8;border-color:#E0D3F0;color:#7B5EA7;font-weight:600;flex:1}
+.sbtn.export{background:#8B1A1A;border-color:#8B1A1A;color:#fff;font-weight:700;flex:1.4}
 .sbtn.csv{background:#E7F6EA;border-color:#C6E9CE;color:var(--ok);font-weight:600;flex:1}
 @media (max-width:380px){
   .selbar{gap:5px;padding-left:9px;padding-right:9px}
@@ -536,6 +537,8 @@ details.more[open] summary::before{content:'▾ '}
 .batch-plan .env-tip{margin:8px 0 0}
 .batch-confirm{margin-top:9px;padding:10px 11px;border:1px solid #f1c9c9;border-radius:12px;background:#fff5f5;color:#8b1a1a;font-size:12px;line-height:1.55}
 .batch-confirm b{color:#b42318}
+.export-progress{height:8px;margin:14px 0 8px;border-radius:99px;background:var(--red-50);overflow:hidden}
+.export-progress-bar{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#9d1f2b,#d45a64);transition:width .18s linear}
 @media (max-width:520px){.radio-grid{grid-template-columns:1fr}}
 
 /* 推送通知 */
@@ -939,9 +942,7 @@ html[data-theme="night"] .notif-ic.system{background:#3d3021;color:#f1cf9d}
 <div class="selbar" id="selbar">
   <div class="sinfo">已选 <b id="selCnt">0</b> 篇</div>
   <button class="sbtn" id="selClear">取消</button>
-  <button class="sbtn pdf" id="selPdf">PDF</button>
-  <button class="sbtn md" id="selMd">MD</button>
-  <button class="sbtn docx" id="selDocx">WORD</button>
+  <button class="sbtn export" id="selExport">导出 PDF / Word / MD</button>
 </div>
 
 <!-- 底部导航 -->
@@ -1042,11 +1043,11 @@ html[data-theme="night"] .notif-ic.system{background:#3d3021;color:#f1cf9d}
     }
   }catch(e){ need=true; }
   if(need){
-    document.write('<script src="data.js?v=20261227web13"><\/script>');
+    document.write('<script src="data.js?v=20261228code40perf"><\/script>');
   }
 })();
 </script>
 <script src="case-images.js?v=20261228web22"></script>
-<script src="app.js?v=20261228code38merge"></script>
+<script src="app.js?v=20261228code40perf"></script>
 </body>
 </html>
