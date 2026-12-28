@@ -3927,10 +3927,11 @@ function showBootLoading(msg){
   $('pager').innerHTML='';
 }
 var APP_VERSION_URLS=[
-  'app-version.json',
+  // 必须优先联网获取远端清单；内置 app-version.json 只能作为完全离线时的兜底。
   'https://pingan-sudong.github.io/guiding-cases-mobile/app-version.json',
   'https://cdn.jsdelivr.net/gh/pingan-sudong/guiding-cases-mobile@master/app-version.json',
-  'https://raw.githubusercontent.com/pingan-sudong/guiding-cases-mobile/master/app-version.json'
+  'https://raw.githubusercontent.com/pingan-sudong/guiding-cases-mobile/master/app-version.json',
+  'app-version.json'
 ];
 var apkUpdate={info:null,downloadResult:null,checking:false,downloading:false,installing:false};
 function apkPill(){ return $('apkPill'); }
