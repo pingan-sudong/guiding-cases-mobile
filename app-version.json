@@ -1,13 +1,13 @@
 {
-  "versionCode": 27,
-  "versionName": "1.61",
+  "versionCode": 28,
+  "versionName": "1.62",
   "date": "2026-12-28",
-  "changelog": "更新通道测试版本：验证新版本提示、真实下载进度、下载完成后进入安装。",
-  "apkName": "guiding-cases-v1.61-code27.apk",
+  "changelog": "更新提示改为屏幕居中弹窗；自动摘录、数据更新和应用更新收入铃铛通知，点击后不再重复弹出，可直接跳转下载或更新位置。",
+  "apkName": "guiding-cases-v1.62-code28.apk",
   "size": 37808572,
-  "sha256": "b6dea9c7cb2e5d62b9d989221f36f39542a1f84e2d6e45f6c3e45c3a6789ceb2",
-  "url": "https://aka.doubaocdn.com/s/Yu0F7LpvYR",
-  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.61-code27/guiding-cases-v1.61-code27.apk",
-  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.61-code27/guiding-cases-v1.61-code27.apk",
+  "sha256": "f86c291d01ea0b910da2855e45f268b895e00365442046cbbec26f008c4f81f8",
+  "url": "https://aka.doubaocdn.com/s/B0KcWGDt7L",
+  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.62-code28/guiding-cases-v1.62-code28.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.62-code28/guiding-cases-v1.62-code28.apk",
   "force": false
 }

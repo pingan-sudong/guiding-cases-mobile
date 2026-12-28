@@ -716,47 +716,100 @@ html[data-theme="night"] .case-img-ph{
 }
 html[data-theme="night"] .case-img-error{background:var(--card);color:var(--ink-2)}
 html[data-theme="night"] .log-box{background:#0D141B;color:#D7E1EB}
-/* 应用内升级：紧凑药丸条，不使用大卡片 */
-#apkPill{
-  position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);
-  transform:translateX(-50%) translateY(-12px);z-index:120;
-  width:min(92vw,560px);min-height:46px;box-sizing:border-box;
-  display:none;align-items:center;gap:8px;padding:8px 9px 8px 14px;
-  border:1px solid rgba(154,35,43,.18);border-radius:999px;
-  background:rgba(255,252,248,.96);box-shadow:0 10px 28px rgba(91,31,35,.18);
-  backdrop-filter:blur(12px);opacity:0;transition:opacity .22s ease,transform .22s ease;
+/* 应用内升级：屏幕居中的操作弹窗，方便拇指点击安装 */
+.apk-mask{
+  position:fixed;inset:0;z-index:119;display:none;
+  background:rgba(35,13,17,.48);backdrop-filter:blur(2px);
 }
-#apkPill.show{display:flex;opacity:1;transform:translateX(-50%) translateY(0)}
-#apkPill.has-progress{padding-bottom:14px}
-.apk-dot{width:9px;height:9px;border-radius:50%;background:#a51f2b;flex:0 0 auto;box-shadow:0 0 0 4px rgba(165,31,43,.12)}
-.apk-text{min-width:0;flex:1;line-height:1.25}
-#apkTitle{display:block;font-size:13px;font-weight:800;color:#7e1720;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#apkMeta{display:block;margin-top:2px;font-size:11px;color:#9a7777;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.apk-progress{position:absolute;left:15px;right:15px;bottom:5px;height:3px;border-radius:99px;background:rgba(154,35,43,.13);overflow:hidden;display:none}
+.apk-mask.show{display:block}
+#apkPill{
+  position:fixed;left:50%;top:50%;z-index:120;
+  transform:translate(-50%,-50%) scale(.96);
+  width:min(92vw,430px);box-sizing:border-box;
+  display:none;flex-direction:column;align-items:stretch;gap:15px;
+  padding:22px 20px 18px;
+  border:1px solid rgba(154,35,43,.18);border-radius:24px;
+  background:rgba(255,252,248,.98);box-shadow:0 24px 60px rgba(54,18,23,.32);
+  opacity:0;transition:opacity .2s ease,transform .2s ease;
+}
+#apkPill.show{display:flex;opacity:1;transform:translate(-50%,-50%) scale(1)}
+.apk-head{display:flex;align-items:flex-start;gap:12px;width:100%;min-width:0}
+.apk-dot{width:11px;height:11px;border-radius:50%;background:#a51f2b;flex:0 0 auto;margin-top:7px;box-shadow:0 0 0 5px rgba(165,31,43,.12)}
+.apk-text{min-width:0;flex:1;line-height:1.45}
+#apkTitle{display:block;font-size:17px;font-weight:900;color:#7e1720;white-space:normal;overflow:visible;text-overflow:clip}
+#apkMeta{display:block;margin-top:6px;font-size:13px;line-height:1.55;color:#8e6868;white-space:normal;overflow:visible;text-overflow:clip}
+.apk-progress{display:none;height:6px;margin-top:12px;border-radius:99px;background:rgba(154,35,43,.13);overflow:hidden}
 .apk-progress.on{display:block}
 #apkBar{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#a51f2b,#e26a73);transition:width .18s linear}
 #apkBar.indeterminate{width:38%!important;animation:apkIndeterminate 1.15s ease-in-out infinite}
 @keyframes apkIndeterminate{0%{margin-left:-40%}100%{margin-left:102%}}
-#apkAction{flex:0 0 auto;height:30px;padding:0 14px;border:0;border-radius:999px;background:#9d1f2a;color:#fff;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}
-#apkAction:disabled{opacity:.72;cursor:default}
-#apkClose{flex:0 0 auto;width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:#9b7777;font-size:18px;line-height:1;cursor:pointer}
-html[data-theme="night"] #apkPill{background:rgba(24,28,34,.96);border-color:rgba(231,176,176,.22);box-shadow:0 10px 28px rgba(0,0,0,.35)}
+#apkAction{width:100%;min-height:48px;padding:0 18px;border:0;border-radius:15px;background:#9d1f2a;color:#fff;font-size:15px;font-weight:900;cursor:pointer;white-space:nowrap}
+#apkAction:disabled{opacity:.76;cursor:default}
+#apkClose{flex:0 0 auto;width:30px;height:30px;margin:-4px -4px 0 0;border:0;border-radius:50%;background:transparent;color:#9b7777;font-size:22px;line-height:1;cursor:pointer}
+html[data-theme="night"] #apkPill{background:rgba(24,28,34,.98);border-color:rgba(231,176,176,.22);box-shadow:0 24px 60px rgba(0,0,0,.48)}
 html[data-theme="night"] #apkTitle{color:#ffd7d7}
-html[data-theme="night"] #apkMeta{color:#b9a3a3}
+html[data-theme="night"] #apkMeta{color:#c5aeae}
 html[data-theme="night"] .apk-progress{background:rgba(255,255,255,.14)}
+
+/* 铃铛通知中心 */
+.notif-modal{
+  width:min(92vw,520px);max-height:84dvh;padding:0;overflow:hidden;
+  display:flex;flex-direction:column;border-radius:24px;
+}
+.notif-head{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:19px 46px 12px 20px;border-bottom:1px solid var(--line-2);
+}
+.notif-head h3{margin:0;font-size:18px;font-weight:900;color:var(--ink)}
+.notif-readall{border:0;background:transparent;color:var(--red-700);font-size:12px;font-weight:800;padding:6px 8px;border-radius:999px;cursor:pointer}
+.notif-readall:active{background:var(--red-50)}
+.notif-list{padding:10px 10px calc(16px + env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain}
+.notif-item{
+  position:relative;width:100%;display:flex;align-items:flex-start;gap:12px;
+  padding:13px 12px;border:0;border-radius:17px;background:transparent;
+  text-align:left;color:inherit;cursor:pointer;
+}
+.notif-item:active{background:var(--red-50)}
+.notif-item.unread{background:var(--red-50)}
+.notif-ic{
+  width:38px;height:38px;flex:0 0 auto;border-radius:13px;display:grid;place-items:center;
+  background:#f4d9dc;color:#8f1f2a;font-size:17px;font-weight:900;
+}
+.notif-ic.data{background:#e9eefc;color:#315aa8}
+.notif-ic.export{background:#e8f3ea;color:#277044}
+.notif-ic.system{background:#f0e8dd;color:#8a5a24}
+.notif-body{min-width:0;flex:1}
+.notif-title{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:900;color:var(--ink);line-height:1.35}
+.notif-unread-dot{width:7px;height:7px;border-radius:50%;background:#b42318;flex:0 0 auto}
+.notif-text{margin-top:4px;font-size:12.5px;line-height:1.55;color:var(--ink-2);word-break:break-word}
+.notif-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:7px}
+.notif-time{font-size:11px;color:var(--ink-3)}
+.notif-go{font-size:11px;font-weight:900;color:var(--red-700);white-space:nowrap}
+.notif-empty{padding:42px 22px;text-align:center;color:var(--ink-3);font-size:13px;line-height:1.7}
+.notif-empty b{display:block;margin-bottom:6px;color:var(--ink-2);font-size:15px}
+html[data-theme="night"] .notif-item:active,
+html[data-theme="night"] .notif-item.unread{background:#352329}
+html[data-theme="night"] .notif-readall:active{background:#352329}
+html[data-theme="night"] .notif-ic{background:#4a2830;color:#ffc6cc}
+html[data-theme="night"] .notif-ic.data{background:#243354;color:#b9d0ff}
+html[data-theme="night"] .notif-ic.export{background:#20382b;color:#a8e7bf}
+html[data-theme="night"] .notif-ic.system{background:#3d3021;color:#f1cf9d}
 </style>
 </head>
 <body>
 <div class="app">
-  <div id="apkPill" role="status" aria-live="polite">
-    <span class="apk-dot"></span>
-    <span class="apk-text">
-      <b id="apkTitle">发现新版本</b>
-      <span id="apkMeta">正在检查更新…</span>
-      <span class="apk-progress" id="apkProgress"><i id="apkBar"></i></span>
-    </span>
+  <div class="apk-mask" id="apkMask"></div>
+  <div id="apkPill" role="dialog" aria-modal="true" aria-labelledby="apkTitle" aria-live="polite">
+    <div class="apk-head">
+      <span class="apk-dot"></span>
+      <div class="apk-text">
+        <b id="apkTitle">发现新版本</b>
+        <span id="apkMeta">正在检查更新…</span>
+        <span class="apk-progress" id="apkProgress"><i id="apkBar"></i></span>
+      </div>
+      <button id="apkClose" type="button" aria-label="关闭">×</button>
+    </div>
     <button id="apkAction" type="button">更新</button>
-    <button id="apkClose" type="button" aria-label="关闭">×</button>
   </div>
   <header>
     <div class="h-top">
@@ -764,7 +817,7 @@ html[data-theme="night"] .apk-progress{background:rgba(255,255,255,.14)}
         <h1><span class="dot"></span>指导性案例库</h1>
         <p>直连最高法 / 最高检官网 · 自动清洗摘录 · 公文版式导出</p>
       </div>
-      <button class="icon-btn" id="btnUpdate" title="更新提醒"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg><span class="badge hidden" id="updBadge"></span></button>
+      <button class="icon-btn" id="btnUpdate" title="通知中心" aria-label="打开通知中心"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg><span class="badge hidden" id="updBadge"></span></button>
       <button class="icon-btn" id="btnSetting" title="设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     </div>
     <div class="searchbar">
@@ -773,13 +826,6 @@ html[data-theme="night"] .apk-progress{background:rgba(255,255,255,.14)}
       <button class="clr" id="searchClr">×</button>
     </div>
   </header>
-
-  <div class="update-tip hidden" id="updateTip">
-    <span class="spark"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg></span>
-    <div class="u-main"><b id="tipTitle">发现新批次</b><span id="tipDesc"></span></div>
-    <button id="tipGo">查看</button>
-    <button class="u-x" id="tipX">×</button>
-  </div>
 
   <div class="filter-strip" id="filterStrip"></div>
   <div class="toolrow" id="toolrow">
@@ -956,6 +1002,18 @@ html[data-theme="night"] .apk-progress{background:rgba(255,255,255,.14)}
   <div class="card-sec" style="margin:12px">
     <div class="sec-h">运行日志</div>
     <div class="log-box" id="logBox"></div>
+  </div>
+</div>
+
+<!-- 通知中心 -->
+<div class="mask" id="notifMask">
+  <div class="modal notif-modal" role="dialog" aria-modal="true" aria-label="通知中心">
+    <button class="x" id="notifX" aria-label="关闭通知">×</button>
+    <div class="notif-head">
+      <h3>通知</h3>
+      <button class="notif-readall" id="notifAllRead" type="button">全部已读</button>
+    </div>
+    <div class="notif-list" id="notifList"></div>
   </div>
 </div>
 

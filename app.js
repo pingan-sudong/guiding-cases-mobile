@@ -458,6 +458,7 @@ var DEFAULT_EXPORTS = [
 ];
 var CACHE_KEY='gc_cases_sync_v1', SYNC_TIME_KEY='gc_sync_time_v1', BUILD_KEY='gc_data_build_v1';
 var LOG_KEY='gc_client_log_v1', EXPORT_SOURCE_KEY='gc_export_source_v1', DL_KEY='gc_dl_history_v1';
+var NOTIF_KEY='gc_notifications_v1', APK_SEEN_PREFIX='gc_apk_seen_v1_';
 var cachedCases=LS.get(CACHE_KEY,null);
 if(!isValidCaseCache(cachedCases)){
   LS.remove(CACHE_KEY);
@@ -476,7 +477,8 @@ var S = {
   selected:new Set(), cur:null, rfs:LS.get('gc_rfs',16), theme:LS.get('gc_theme','light'), busy:false,
   fmt:GCFile.isNative?'docx':'pdf', exportIds:[], notified:false,
   favs:LS.get(FAV_KEY,[])||[], notes:LS.get(NOTE_KEY,[])||[], progress:LS.get(PROGRESS_KEY,{})||{},
-  exportSource:LS.get(EXPORT_SOURCE_KEY,'dynamic')==='static'?'static':'dynamic'
+  exportSource:LS.get(EXPORT_SOURCE_KEY,'dynamic')==='static'?'static':'dynamic',
+  notifications:LS.get(NOTIF_KEY,[])||[]
 };
 document.documentElement.setAttribute('data-theme', S.theme);
 if(!cachedCases&&S.articles.length>=500){
@@ -543,14 +545,149 @@ function refresh(){
   safeRender('sources',renderSources);
   safeRender('log',renderLog);
   safeRender('mine',renderMine);
+  renderBell();
+}
+function notifTimeText(t){
+  var s=String(t||'');
+  return s.length>=16?s.slice(5,16):s;
+}
+function saveNotifications(){
+  S.notifications=Array.isArray(S.notifications)?S.notifications.slice(0,50):[];
+  LS.set(NOTIF_KEY,S.notifications);
+  renderBell();
+}
+function addNotification(input){
+  if(!input||!input.id) return null;
+  var list=Array.isArray(S.notifications)?S.notifications:[];
+  var old=null;
+  for(var i=0;i<list.length;i++){ if(list[i]&&list[i].id===input.id){ old=list[i]; break; } }
+  var item=Object.assign({
+    id:input.id, type:'system', title:'', body:'', time:nowStr(),
+    read:false, action:null, actionLabel:'查看'
+  },input);
+  if(old){
+    item.read=old.read;
+    item.time=old.time||item.time;
+    list[i]=item;
+  }else{
+    list.unshift(item);
+  }
+  S.notifications=list.slice(0,50);
+  saveNotifications();
+  return item;
+}
+function markNotificationRead(id){
+  var changed=false;
+  (S.notifications||[]).forEach(function(n){
+    if(n&&n.id===id&&!n.read){ n.read=true; changed=true; }
+  });
+  if(changed) saveNotifications();
+}
+function markAllNotificationsRead(){
+  var changed=false;
+  (S.notifications||[]).forEach(function(n){ if(n&&!n.read){ n.read=true; changed=true; } });
+  if(changed) saveNotifications();
+}
+function renderBell(){
+  var badge=$('updBadge');
+  if(!badge) return;
+  var unread=(S.notifications||[]).filter(function(n){return n&&!n.read;}).length;
+  badge.textContent=unread>99?'99+':String(unread);
+  badge.classList.toggle('hidden',unread===0);
+}
+function notificationIcon(type){
+  if(type==='export') return '摘';
+  if(type==='data') return '新';
+  if(type==='update') return '↑';
+  return '•';
+}
+function renderNotifications(){
+  var box=$('notifList');
+  if(!box) return;
+  var list=S.notifications||[];
+  if(!list.length){
+    box.innerHTML='<div class="notif-empty"><b>暂时没有通知</b>自动摘录、数据更新和应用更新会收在这里；点击通知后不会再重复弹出。</div>';
+    return;
+  }
+  box.innerHTML=list.map(function(n){
+    var action=n.actionLabel||(n.action&&n.action.kind==='apk'?'去更新':'查看');
+    return '<button type="button" class="notif-item'+(n.read?'':' unread')+'" data-notif-id="'+esc(n.id)+'">'+
+      '<span class="notif-ic '+esc(n.type||'system')+'">'+notificationIcon(n.type)+'</span>'+
+      '<span class="notif-body">'+
+        '<span class="notif-title">'+(n.read?'':'<i class="notif-unread-dot"></i>')+'<span>'+esc(n.title||'通知')+'</span></span>'+
+        (n.body?'<span class="notif-text">'+esc(n.body)+'</span>':'')+
+        '<span class="notif-foot"><span class="notif-time">'+esc(notifTimeText(n.time))+'</span>'+
+        '<span class="notif-go">'+esc(action)+' ›</span></span>'+
+      '</span>'+
+    '</button>';
+  }).join('');
+  Array.prototype.forEach.call(box.querySelectorAll('[data-notif-id]'),function(el){
+    el.addEventListener('click',function(){ handleNotificationClick(el.getAttribute('data-notif-id')); });
+  });
+}
+function openNotificationCenter(){
+  renderNotifications();
+  $('notifMask').classList.add('show');
+}
+function closeNotificationCenter(){ $('notifMask').classList.remove('show'); }
+function openDownloadHistory(target){
+  switchTab('downloads');
+  if(target==='fixed'){
+    S.dlFixedOpen=true;
+  }else{
+    S.dlHistoryOpen=true;
+  }
+  renderDownloads();
+  setTimeout(function(){
+    var id=target==='fixed'?'fixedCollapse':'historyCollapse';
+    var el=$(id)||$('dlList');
+    if(el&&el.scrollIntoView) el.scrollIntoView({behavior:'smooth',block:'start'});
+  },90);
+}
+function handleNotificationClick(id){
+  var n=null;
+  (S.notifications||[]).forEach(function(x){ if(x&&x.id===id) n=x; });
+  markNotificationRead(id);
+  closeNotificationCenter();
+  if(!n||!n.action) return;
+  var action=n.action;
+  if(action.tab==='downloads'||action.kind==='downloads'){
+    openDownloadHistory(action.target);
+    return;
+  }
+  if(action.tab==='update'||action.kind==='apk'||action.kind==='data'){
+    switchTab('update');
+    if(action.kind==='apk'){
+      if(apkUpdate&&apkUpdate.info&&(apkUpdate.downloading||apkUpdate.done||apkUpdate.error||apkUpdate.info.versionCode)){
+        showApkCenter(apkUpdate.info,apkUpdate.state||'available');
+      }else{
+        checkAppUpdate(false,{force:true});
+      }
+    }
+  }
+}
+function syncExportNotification(){
+  var e=S.state.last_export;
+  if(!e) return;
+  var q=e.qa||{};
+  var id='auto-export:'+(e.time||'')+':'+(e.count||0);
+  var body=(e.time||'').slice(5)+' · '+(q.summary||(q.pages?('约 '+q.pages+' 页'):'可在“下载”中查看导出记录'));
+  addNotification({
+    id:id,type:'export',title:'已自动摘录 '+e.count+' 篇并导出',body:body,time:e.time||nowStr(),
+    action:{tab:'downloads',kind:'downloads',target:'fixed'},actionLabel:'查看下载'
+  });
+}
+function addDataUpdateNotification(r,from){
+  if(!r||!(r.added>0)) return;
+  var build=S.state.data_build||nowStr();
+  addNotification({
+    id:'data-sync:'+build,type:'data',title:'官网数据已更新',
+    body:'新增 '+r.added+' 篇 · 共 '+S.articles.length+' 篇'+(from?' · 来源 '+from:''),
+    time:nowStr(),action:{tab:'update',kind:'data'},actionLabel:'查看数据'
+  });
 }
 function renderTip(){
-  var e=S.state.last_export, tip=$('updateTip');
-  if(!e){ tip.classList.add('hidden'); return; }
-  var q=e.qa||{};
-  $('tipTitle').textContent='已自动摘录 '+e.count+' 篇并导出';
-  $('tipDesc').textContent=(e.time||'').slice(5)+' · '+(q.summary||(q.pages+' 页'));
-  tip.classList.remove('hidden');
+  syncExportNotification();
 }
 function renderFilters(){
   var strip=$('filterStrip');
@@ -3852,11 +3989,7 @@ function applySync(parsed,from){
     S.state.last_sync=nowStr(); LS.set(SYNC_TIME_KEY,S.state.last_sync);
     clog('直连官网同步：新增 '+r.added+' 篇、更新 '+r.updated+' 篇，累计 '+S.articles.length+' 篇（'+from+'）');
     renderFilters(); renderList(); renderPager(); renderDownloads();
-    if(r.added>0){
-      $('updateTip').classList.remove('hidden');
-      $('tipTitle').textContent='官网已更新至 '+S.articles.length+' 篇';
-      $('tipDesc').textContent='新增 '+r.added+' 篇 · 来源 '+from;
-    }
+    addDataUpdateNotification(r,from);
   }else{
     S.state.last_sync=nowStr(); LS.set(SYNC_TIME_KEY,S.state.last_sync);
     clog('直连官网比对完成：已是最新 '+S.articles.length+' 篇（'+from+'）');
@@ -3935,12 +4068,33 @@ var APP_VERSION_URLS=[
   'https://raw.githubusercontent.com/pingan-sudong/guiding-cases-mobile/master/app-version.json',
   'app-version.json'
 ];
-var apkUpdate={info:null,downloadResult:null,checking:false,downloading:false,installing:false};
+var apkUpdate={info:null,downloadResult:null,checking:false,downloading:false,installing:false,state:'idle',lastPill:null};
 function apkPill(){ return $('apkPill'); }
+function apkNotifId(info){
+  return 'apk-'+String((info&&(info.versionCode||info.versionName))||'unknown');
+}
+function apkSeenKey(code){ return APK_SEEN_PREFIX+String(code||''); }
+function markApkSeen(){
+  var info=apkUpdate.info||{};
+  var code=info.versionCode||info.versionName;
+  if(code) LS.set(apkSeenKey(code),'1');
+}
+function syncApkNotification(title,meta){
+  var info=apkUpdate.info;
+  if(!info || (!info.versionCode && !info.versionName)) return;
+  addNotification({
+    id:apkNotifId(info),type:'update',title:title||('发现新版本 '+(info.versionName||'')),
+    body:meta||'',time:info.date||nowStr(),
+    action:{tab:'update',kind:'apk'},actionLabel:'查看更新'
+  });
+}
 function setApkPill(title,meta,action,options){
   options=options||{};
   var box=apkPill(); if(!box) return;
+  apkUpdate.state=options.state||'available';
+  apkUpdate.lastPill={title:title,meta:meta,action:action,options:options};
   box.classList.add('show');
+  $('apkMask').classList.add('show');
   box.classList.toggle('has-progress',!!options.progress);
   $('apkTitle').textContent=title||'';
   $('apkMeta').textContent=meta||'';
@@ -3954,9 +4108,33 @@ function setApkPill(title,meta,action,options){
   bar.style.width=(Math.max(0,Math.min(100,Number(options.percent)||0)))+'%';
   bar.classList.toggle('indeterminate',!!options.indeterminate);
   $('apkClose').style.display=options.closable===false?'none':'';
+  syncApkNotification(title,meta);
 }
 function hideApkPill(){
   var box=apkPill(); if(box) box.classList.remove('show');
+  var mask=$('apkMask'); if(mask) mask.classList.remove('show');
+}
+function dismissApkCenter(){
+  if(apkUpdate.downloading||apkUpdate.installing) return;
+  var info=apkUpdate.info;
+  if(info){
+    markApkSeen();
+    markNotificationRead(apkNotifId(info));
+  }
+  hideApkPill();
+}
+function showApkCenter(){
+  if(apkUpdate.lastPill){
+    var p=apkUpdate.lastPill;
+    setApkPill(p.title,p.meta,p.action,p.options);
+    return;
+  }
+  var info=apkUpdate.info;
+  if(!info){ checkAppUpdate(false,{force:true}); return; }
+  var meta='v'+(info.versionName||info.versionCode||'');
+  if(info.date) meta+=' · '+info.date;
+  if(info.changelog) meta+=' · '+String(info.changelog).slice(0,54);
+  setApkPill('发现新版本 '+(info.versionName||''),meta,'立即更新',{state:'available',closable:true});
 }
 function apkTargetOf(res){
   if(!res || typeof res!=='object') return '';
@@ -4047,8 +4225,10 @@ function startApkDownload(){
   apkUpdate.downloadResult=null;
   apkUpdate.downloadedAt=0;
   apkUpdate.installing=false;
+  markApkSeen();
+  markNotificationRead(apkNotifId(info));
   var fileName=apkFileName(info);
-  setApkPill('正在下载新版本','准备中…','下载中',{progress:true,percent:0,disabled:true,closable:false});
+  setApkPill('正在下载新版本','准备中…','下载中',{state:'downloading',progress:true,percent:0,disabled:true,closable:false});
   function onProgress(ev){
     var pct=ev && ev.percent;
     if(pct===null || pct===undefined || pct<0){
@@ -4139,7 +4319,8 @@ function installDownloadedApk(){
       }
     });
 }
-function checkAppUpdate(silent){
+function checkAppUpdate(silent,options){
+  options=options||{};
   if(apkUpdate.checking) return Promise.resolve();
   apkUpdate.checking=true;
   var btn=$('uVer');
@@ -4151,7 +4332,20 @@ function checkAppUpdate(silent){
       var meta='v'+latestName;
       if(info.date) meta+=' · '+info.date;
       if(info.changelog) meta+=' · '+String(info.changelog).slice(0,42);
-      setApkPill('发现新版本 '+latestName,meta,'立即更新',{progress:false,closable:true});
+      var code=String(info.versionCode||info.versionName||'');
+      var seen=code&&LS.get(apkSeenKey(code))==='1';
+      var activeDownload=apkUpdate.downloading||apkUpdate.installing||hasInstallableApk();
+      var shouldOpen=!silent||options.force||!seen||activeDownload;
+      addNotification({
+        id:apkNotifId(info),type:'update',title:'发现新版本 '+latestName,
+        body:meta,time:info.date||nowStr(),
+        action:{tab:'update',kind:'apk'},actionLabel:'查看更新'
+      });
+      if(shouldOpen){
+        setApkPill('发现新版本 '+latestName,meta,'立即更新',{state:'available',progress:false,closable:true});
+      }else{
+        hideApkPill();
+      }
       clog('发现应用新版本：'+latestName+' ('+(info.versionCode||'?')+')');
     }else{
       // 已确认没有新版本时，不保留“发现新版本”的旧提示；
@@ -4159,7 +4353,7 @@ function checkAppUpdate(silent){
       if(!apkUpdate.downloading && !apkUpdate.installing && !hasInstallableApk()){
         hideApkPill();
       }
-      if(!silent){
+      if(!silent||options.force){
         toast('当前已是最新版本',appVersionLabel()+' · 案例数据 '+S.articles.length+' 篇','✓');
       }
     }
@@ -4170,7 +4364,7 @@ function checkAppUpdate(silent){
     if(btn){ btn.disabled=false; btn.textContent='检查版本'; }
   });
 }
-function checkAppVersion(){ return checkAppUpdate(false); }
+function checkAppVersion(){ return checkAppUpdate(false,{force:true}); }
 
 /* ---------- 导航与事件 ---------- */
 function switchTab(tab){
@@ -4268,7 +4462,11 @@ function bind(){
       toast('阅读模式：'+({light:'日间',eye:'护眼',night:'夜间'}[S.theme]),'已切换，打开案例阅读时生效','✓');
     };
   });
-  $('btnUpdate').onclick=function(){ switchTab('update'); };
+  $('btnUpdate').onclick=openNotificationCenter;
+  $('notifX').onclick=closeNotificationCenter;
+  $('notifAllRead').onclick=function(){ markAllNotificationsRead(); renderNotifications(); toast('已全部标记为已读','铃铛角标已清除','✓'); };
+  $('notifMask').addEventListener('click',function(e){ if(e.target===$('notifMask')) closeNotificationCenter(); });
+  $('apkMask').addEventListener('click',dismissApkCenter);
   $('uContent').onclick=function(){ checkDataUpdate(false); };
   $('uVer').onclick=checkAppVersion;
   $('apkAction').onclick=function(){
@@ -4279,12 +4477,7 @@ function bind(){
       startApkDownload();
     }
   };
-  $('apkClose').onclick=function(){
-    if(apkUpdate.downloading || apkUpdate.installing) return;
-    hideApkPill();
-  };
-  $('tipGo').onclick=function(){ switchTab('update'); };
-  $('tipX').onclick=function(){ $('updateTip').classList.add('hidden'); };
+  $('apkClose').onclick=dismissApkCenter;
   $('search').oninput=function(){ $('searchClr').classList.toggle('show',!!this.value); S.page=1; renderList(); renderPager(); };
   $('searchClr').onclick=function(){ $('search').value=''; this.classList.remove('show'); S.page=1; renderList(); renderPager(); };
   $('selPageBtn').onclick=function(){
@@ -4420,9 +4613,7 @@ if(S.articles.length>=500){
   setTimeout(function(){
     checkDataUpdate(true,function(ok,r){
       if(ok&&r&&r.added>0){
-        $('updateTip').classList.remove('hidden');
-        $('tipTitle').textContent='官网已更新至 '+S.articles.length+' 篇';
-        $('tipDesc').textContent='新增 '+r.added+' 篇 · 已自动同步';
+        addDataUpdateNotification(r,'自动同步');
       }
     });
   },600);
@@ -4456,9 +4647,7 @@ function scheduleDailyChecks(){
       clog('定时检查（'+(m===8*60?'08:00':'14:00')+'）：轻量比对官网版本');
       checkDataUpdate(true,function(ok,r){
         if(ok&&r&&r.added>0){
-          $('updateTip').classList.remove('hidden');
-          $('tipTitle').textContent='官网已更新至 '+S.articles.length+' 篇';
-          $('tipDesc').textContent='新增 '+r.added+' 篇 · 已自动同步';
+          addDataUpdateNotification(r,'定时同步');
         }
       });
     }
