@@ -83,6 +83,7 @@ def main():
     ap.add_argument('--pages', required=True, help='gh-pages 工作树目录')
     ap.add_argument('--exports', default='', help='成品目录（本地 build_products.py 的输出），不传则跳过成品同步')
     ap.add_argument('--with-app', action='store_true', help='同时用仓库根 app.js 覆盖线上网页脚本')
+    ap.add_argument('--push-url', default='', help='带凭据的推送地址；不传则用 origin')
     ap.add_argument('--no-push', action='store_true')
     ap.add_argument('--message', default='')
     a = ap.parse_args()
@@ -108,7 +109,12 @@ def main():
     if a.no_push:
         print('[跳过推送] --no-push')
         return
-    run(['git', 'push', 'origin', 'HEAD:gh-pages'], pages)
+    url = a.push_url or 'origin'
+    try:
+        run(['git', 'push', url, 'HEAD:gh-pages'], pages)
+    except SystemExit:
+        print('推送失败：origin 没有可用凭据。请加 --push-url https://<token>@github.com/<owner>/<repo>.git 重跑。')
+        raise
     print('[推送] gh-pages 已更新')
 
 
