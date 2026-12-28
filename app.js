@@ -509,12 +509,12 @@ var DEFAULT_SOURCES = [{"name":"最高法 · 第50批指导性案例","url":"htt
 var BUILTIN = window.CASES_DATA || window.CASES_INDEX || [];
 /* 兜底：索引文件缺失或加载失败时（CDN 未同步、被拦截），退回同步加载全文，避免列表空白 */
 if(!BUILTIN.length && location.protocol!=='file:'){
-  try{ document.write('<script src="data.js?v=20261230idx2"><\/script>'); }catch(e){}
+  try{ document.write('<script src="data.js?v=20261230idx3"><\/script>'); }catch(e){}
   BUILTIN = window.CASES_DATA || [];
 }
 var APP_BUILD_NAME = String(
   window.GC_APP_BUILD_NAME ||
-  (window.GCFile && GCFile.version) ||
+  (isAndroidNative() && window.GCFile && GCFile.version) ||
   META.appVersion ||
   ''
 );
@@ -5409,7 +5409,9 @@ function buildLogText(){
         +'，打开='+!!GCFile.hasMethod('openFile')) : '网页降级模式（未注入安卓桥）';
     }
   } catch (e) { bridgeText='检测异常：'+e.message; }
-  var appBuild=(window.GC_APP_BUILD_NAME||appVersionLabel())+' / code '+(window.GC_APP_BUILD_CODE||'?');
+  var appBuild=isAndroidNative()
+    ? ((window.GC_APP_BUILD_NAME||APP_BUILD_NAME||appVersionLabel())+' / code '+(window.GC_APP_BUILD_CODE||APP_BUILD_CODE||'?'))
+    : ('网页版 · 数据 '+(META.build||META.last_sync||'—'));
   return '# 指导性案例库 · 试验 App 诊断日志\n\n生成时间：'+new Date().toLocaleString('zh-CN')+'\n'+
     '应用版本：'+appBuild+'\n'+
     '更新方式：前端直连官网 / 公开数据源（无后端中转）\n'+
