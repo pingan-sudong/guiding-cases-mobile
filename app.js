@@ -458,6 +458,7 @@ var DEFAULT_EXPORTS = [
 ];
 var CACHE_KEY='gc_cases_sync_v1', SYNC_TIME_KEY='gc_sync_time_v1', BUILD_KEY='gc_data_build_v1';
 var LOG_KEY='gc_client_log_v1', EXPORT_SOURCE_KEY='gc_export_source_v1', DL_KEY='gc_dl_history_v1';
+var NOTIF_KEY='gc_notifications_v1', APK_SEEN_PREFIX='gc_apk_seen_v1_';
 var cachedCases=LS.get(CACHE_KEY,null);
 if(!isValidCaseCache(cachedCases)){
   LS.remove(CACHE_KEY);
@@ -476,7 +477,8 @@ var S = {
   selected:new Set(), cur:null, rfs:LS.get('gc_rfs',16), theme:LS.get('gc_theme','light'), busy:false,
   fmt:GCFile.isNative?'docx':'pdf', exportIds:[], notified:false,
   favs:LS.get(FAV_KEY,[])||[], notes:LS.get(NOTE_KEY,[])||[], progress:LS.get(PROGRESS_KEY,{})||{},
-  exportSource:LS.get(EXPORT_SOURCE_KEY,'dynamic')==='static'?'static':'dynamic'
+  exportSource:LS.get(EXPORT_SOURCE_KEY,'dynamic')==='static'?'static':'dynamic',
+  notifications:LS.get(NOTIF_KEY,[])||[]
 };
 document.documentElement.setAttribute('data-theme', S.theme);
 if(!cachedCases&&S.articles.length>=500){
@@ -495,7 +497,7 @@ function clog(msg){
 }
 function toast(tt,td,ic){
   $('toastTt').textContent=tt; $('toastTd').textContent=td||''; $('toastIc').textContent=ic||'✓';
-  var t=$('toast'); t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(function(){t.classList.remove('show');},3400);
+  var t=$('toast'); t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(function(){t.classList.remove('show');},2500);
 }
 /* 环境检测：绝不谎报下载成功 */
 function inWechat(){ return /MicroMessenger/i.test(navigator.userAgent||''); }
@@ -543,14 +545,151 @@ function refresh(){
   safeRender('sources',renderSources);
   safeRender('log',renderLog);
   safeRender('mine',renderMine);
+  renderBell();
+}
+function notifTimeText(t){
+  var s=String(t||'');
+  return s.length>=16?s.slice(5,16):s;
+}
+function saveNotifications(){
+  S.notifications=Array.isArray(S.notifications)?S.notifications.slice(0,50):[];
+  LS.set(NOTIF_KEY,S.notifications);
+  renderBell();
+}
+function addNotification(input){
+  if(!input||!input.id) return null;
+  var list=Array.isArray(S.notifications)?S.notifications:[];
+  var old=null;
+  for(var i=0;i<list.length;i++){ if(list[i]&&list[i].id===input.id){ old=list[i]; break; } }
+  var item=Object.assign({
+    id:input.id, type:'system', title:'', body:'', time:nowStr(),
+    read:false, action:null, actionLabel:'查看'
+  },input);
+  if(old){
+    item.read=old.read;
+    item.time=old.time||item.time;
+    list[i]=item;
+  }else{
+    list.unshift(item);
+  }
+  S.notifications=list.slice(0,50);
+  saveNotifications();
+  return item;
+}
+function markNotificationRead(id){
+  var changed=false;
+  (S.notifications||[]).forEach(function(n){
+    if(n&&n.id===id&&!n.read){ n.read=true; changed=true; }
+  });
+  if(changed) saveNotifications();
+}
+function markAllNotificationsRead(){
+  var changed=false;
+  (S.notifications||[]).forEach(function(n){ if(n&&!n.read){ n.read=true; changed=true; } });
+  if(changed) saveNotifications();
+}
+function renderBell(){
+  var badge=$('updBadge');
+  if(!badge) return;
+  var unread=(S.notifications||[]).filter(function(n){return n&&!n.read;}).length;
+  badge.textContent=unread>99?'99+':String(unread);
+  badge.classList.toggle('hidden',unread===0);
+}
+function notificationIcon(type){
+  if(type==='export') return '摘';
+  if(type==='data') return '新';
+  if(type==='update') return '↑';
+  return '•';
+}
+function renderNotifications(){
+  var box=$('notifList');
+  if(!box) return;
+  var list=S.notifications||[];
+  if(!list.length){
+    box.innerHTML='<div class="notif-empty"><b>暂时没有通知</b>自动摘录、数据更新和应用更新会收在这里；点击通知后不会再重复弹出。</div>';
+    return;
+  }
+  box.innerHTML=list.map(function(n){
+    var action=n.actionLabel||(n.action&&n.action.kind==='apk'?'去更新':'查看');
+    return '<button type="button" class="notif-item'+(n.read?'':' unread')+'" data-notif-id="'+esc(n.id)+'">'+
+      '<span class="notif-ic '+esc(n.type||'system')+'">'+notificationIcon(n.type)+'</span>'+
+      '<span class="notif-body">'+
+        '<span class="notif-title">'+(n.read?'':'<i class="notif-unread-dot"></i>')+'<span>'+esc(n.title||'通知')+'</span></span>'+
+        (n.body?'<span class="notif-text">'+esc(n.body)+'</span>':'')+
+        '<span class="notif-foot"><span class="notif-time">'+esc(notifTimeText(n.time))+'</span>'+
+        '<span class="notif-go">'+esc(action)+' ›</span></span>'+
+      '</span>'+
+    '</button>';
+  }).join('');
+  Array.prototype.forEach.call(box.querySelectorAll('[data-notif-id]'),function(el){
+    el.addEventListener('click',function(){ handleNotificationClick(el.getAttribute('data-notif-id')); });
+  });
+}
+function openNotificationCenter(){
+  renderNotifications();
+  $('notifMask').classList.add('show');
+}
+function closeNotificationCenter(){ $('notifMask').classList.remove('show'); }
+function openDownloadHistory(target){
+  switchTab('downloads');
+  if(target==='fixed'){
+    S.dlFixedOpen=true;
+  }else{
+    S.dlHistoryOpen=true;
+  }
+  renderDownloads();
+  setTimeout(function(){
+    var id=target==='fixed'?'fixedCollapse':'historyCollapse';
+    var el=$(id)||$('dlList');
+    if(el&&el.scrollIntoView) el.scrollIntoView({behavior:'smooth',block:'start'});
+  },90);
+}
+function handleNotificationClick(id){
+  var n=null;
+  (S.notifications||[]).forEach(function(x){ if(x&&x.id===id) n=x; });
+  markNotificationRead(id);
+  closeNotificationCenter();
+  if(!n||!n.action) return;
+  var action=n.action;
+  if(action.tab==='downloads'||action.kind==='downloads'){
+    openDownloadHistory(action.target);
+    return;
+  }
+  if(action.tab==='update'||action.kind==='apk'||action.kind==='data'){
+    switchTab('update');
+    if(action.kind==='apk'){
+      // 点过铃铛里的更新通知后，下次启动不再自动弹同一版本；下载中仍会显示进度。
+      markApkSeen(n);
+      if(apkUpdate&&apkUpdate.info&&(apkUpdate.downloading||apkUpdate.installing||apkUpdate.downloadResult||apkUpdate.info.versionCode)){
+        showApkCenter();
+      }else{
+        checkAppUpdate(false,{force:true});
+      }
+    }
+  }
+}
+function syncExportNotification(){
+  var e=S.state.last_export;
+  if(!e) return;
+  var q=e.qa||{};
+  var id='auto-export:'+(e.time||'')+':'+(e.count||0);
+  var body=(e.time||'').slice(5)+' · '+(q.summary||(q.pages?('约 '+q.pages+' 页'):'可在“下载”中查看导出记录'));
+  addNotification({
+    id:id,type:'export',title:'已自动摘录 '+e.count+' 篇并导出',body:body,time:e.time||nowStr(),
+    action:{tab:'downloads',kind:'downloads',target:'fixed'},actionLabel:'查看下载'
+  });
+}
+function addDataUpdateNotification(r,from){
+  if(!r||!(r.added>0)) return;
+  var build=S.state.data_build||nowStr();
+  addNotification({
+    id:'data-sync:'+build,type:'data',title:'官网数据已更新',
+    body:'新增 '+r.added+' 篇 · 共 '+S.articles.length+' 篇'+(from?' · 来源 '+from:''),
+    time:nowStr(),action:{tab:'update',kind:'data'},actionLabel:'查看数据'
+  });
 }
 function renderTip(){
-  var e=S.state.last_export, tip=$('updateTip');
-  if(!e){ tip.classList.add('hidden'); return; }
-  var q=e.qa||{};
-  $('tipTitle').textContent='已自动摘录 '+e.count+' 篇并导出';
-  $('tipDesc').textContent=(e.time||'').slice(5)+' · '+(q.summary||(q.pages+' 页'));
-  tip.classList.remove('hidden');
+  syncExportNotification();
 }
 function renderFilters(){
   var strip=$('filterStrip');
@@ -2559,6 +2698,115 @@ function exportNoteParagraphs(a){
   });
   return out;
 }
+function smartPlainText(value){
+  return String(value==null?'':value)
+    .replace(/<[^>]*>/g,'')
+    .replace(/&nbsp;/g,' ')
+    .replace(/&amp;/g,'&')
+    .replace(/&lt;/g,'<')
+    .replace(/&gt;/g,'>')
+    .replace(/&quot;/g,'"')
+    .replace(/&#39;/g,"'")
+    .replace(/\s+/g,'')
+    .trim();
+}
+function smartCaseTitle(a){
+  return String(a.title||a.name||a.caseTitle||'').trim();
+}
+function smartCaseLabel(a){
+  return String(a.label||a.category||a.type||'').trim();
+}
+function smartCaseUrl(a){
+  return String(a.url||a.sourceUrl||a.link||'').trim();
+}
+function smartIsDuplicateTitle(text,a){
+  var t=smartPlainText(text);
+  if(!t) return false;
+  var title=smartPlainText(smartCaseTitle(a));
+  var label=smartPlainText(smartCaseLabel(a));
+  if(title && t===title) return true;
+  if(label && t===label) return true;
+  if(label&&title&&t===label+title) return true;
+  /* 旧数据有时把“指导案例21号：案名”合成一个首段；仅在整段很短、明显是标题时清理。 */
+  if(title && t.length<=title.length+14 && (t.indexOf(title)>=0||title.indexOf(t)>=0)){
+    return true;
+  }
+  return false;
+}
+function smartIsSourceLine(text,url){
+  var raw=String(text||'').trim();
+  if(!raw) return false;
+  var labelOnly=/^(官方原文|原文链接|来源链接|来源地址|链接)\s*[:：]?\s*$/;
+  var labeledUrl=/^(官方原文|原文链接|来源链接|来源地址|链接)\s*[:：]\s*https?:\/\//i;
+  var bareUrl=/^https?:\/\/\S+$/i;
+  var containsKnown=url && raw.indexOf(url)>=0 && raw.length<=url.length+24;
+  return labelOnly.test(raw)||labeledUrl.test(raw)||bareUrl.test(raw)||containsKnown;
+}
+function smartIsMetaLine(text){
+  return /^(发布机关|发布法院|审理法院|法院|来源|发布日期|发布时间|裁判日期|案号|案件编号|案由|效力状态|状态|批次|发布批次)\s*[:：]/
+    .test(String(text||'').trim());
+}
+function caseMetaLines(a){
+  if(Array.isArray(a.smartMeta)&&a.smartMeta.length) return a.smartMeta.slice();
+  var out=[];
+  function add(label,value){
+    value=String(value||'').trim();
+    if(value) out.push(label+'：'+value);
+  }
+  add('发布机关',a.org||a.court||a.authority);
+  add('案号',a.caseNo||a.case_no||a.number);
+  add('发布日期',a.date||a.publishDate||a.publishedAt);
+  add('案由',a.cause||a.causeName);
+  add('效力状态',a.status||a.effectStatus);
+  add('批次',a.batch||a.batchName);
+  add('来源',a.source||a.sourceName);
+  return out;
+}
+function caseExportUrl(a){
+  if(a && Object.prototype.hasOwnProperty.call(a,'smartUrl')) return a.smartUrl;
+  return smartCaseUrl(a);
+}
+function smartLayoutCase(original,opts){
+  opts=opts||{};
+  var a=Object.assign({},original);
+  var clean=opts.version==='clean';
+  if(clean){
+    a.date=''; a.source=''; a.url='';
+    a.org=''; a.court=''; a.authority=''; a.caseNo=''; a.case_no='';
+    a.cause=''; a.status=''; a.effectStatus=''; a.batch=''; a.batchName='';
+  }
+  var title=smartCaseTitle(a);
+  var label=smartCaseLabel(a);
+  var sourceUrl=clean?'':smartCaseUrl(a);
+  var paragraphs=Array.isArray(a.paragraphs)?a.paragraphs.slice():[];
+  var kept=[];
+  var embeddedUrl='';
+  var meta=caseMetaLines(a);
+
+  paragraphs.forEach(function(raw){
+    var plain=smartPlainText(raw);
+    if(!plain) return;
+    if(smartIsDuplicateTitle(raw,a)) return;
+    if(smartIsSourceLine(raw,sourceUrl)){
+      var m=String(raw).match(/https?:\/\/[^\s<>"'）)]+/i);
+      if(m) embeddedUrl=m[0].replace(/[。，、；]+$/,'');
+      return;
+    }
+    if(smartIsMetaLine(raw)){
+      /* 元信息统一放到标题下方；“相关法条”属于正文小节，不在此清理。 */
+      var line=String(raw).trim().replace(/\s+/g,' ');
+      if(meta.indexOf(line)<0) meta.push(line);
+      return;
+    }
+    kept.push(raw);
+  });
+
+  a.paragraphs=kept;
+  a.smartMeta=meta;
+  a.smartUrl=sourceUrl||embeddedUrl;
+  a.layoutVersion=2;
+  return a;
+}
 function prepareExportList(list,opts){
   opts=opts||{};
   var clean=opts.version==='clean';
@@ -2571,7 +2819,7 @@ function prepareExportList(list,opts){
     }
     a.paragraphs=(a.paragraphs||[]).slice();
     if(opts.includeNotes) a.paragraphs=exportNoteParagraphs(a);
-    return a;
+    return smartLayoutCase(a,opts);
   });
 }
 function buildMD(list,title,opts){
@@ -2584,15 +2832,15 @@ function buildMD(list,title,opts){
   s+='---\n\n';
   list.forEach(function(a,i){
     s+='## '+(i+1)+'. '+a.label+'　'+a.title+'\n\n';
-    if(a.date) s+='- 发布日期：'+a.date+'\n';
-    if(a.source) s+='- 来源：'+a.source+'\n';
-    if(a.url) s+='- 原文链接：['+a.url+']('+a.url+')\n';
+    caseMetaLines(a).forEach(function(line){ s+='- '+line+'\n'; });
     s+='\n';
     (a.paragraphs||[]).forEach(function(raw,pi){
       var p=caseParagraphText(a,pi,raw,'markdown');
       if(/^【[^】]+】$/.test(raw)) s+='\n**'+p+'**\n\n';
       else s+=p+'\n\n';
     });
+    var mdUrl=caseExportUrl(a);
+    if(mdUrl) s+='**官方原文：** ['+mdUrl+']('+mdUrl+')\n\n';
     s+='---\n\n';
   });
   return s;
@@ -2624,11 +2872,8 @@ function buildWordHtml(list,title,opts){
   }
   list.forEach(function(a,i){
     body+='<h2 class="'+(i===0?'first':'')+'">'+esc((i+1)+'. '+a.label+'　'+a.title)+'</h2>';
-    var metaParts=[];
-    if(a.date) metaParts.push('发布日期：'+esc(a.date));
-    if(a.source) metaParts.push('来源：'+esc(a.source));
+    var metaParts=caseMetaLines(a).map(esc);
     if(metaParts.length) body+='<p class="meta">'+metaParts.join('　')+'</p>';
-    if(a.url) body+='<p class="src">原文链接：<a href="'+esc(a.url)+'">'+esc(a.url)+'</a></p>';
     (a.paragraphs||[]).forEach(function(raw,pi){
       var p=String(raw||'').trim();
       if(!p) return;
@@ -2640,6 +2885,8 @@ function buildWordHtml(list,title,opts){
         body+='<p>'+caseParagraphHtml(a,pi,p)+'</p>';
       }
     });
+    var htmlUrl=caseExportUrl(a);
+    if(htmlUrl) body+='<p class="src">官方原文：<a href="'+esc(htmlUrl)+'">'+esc(htmlUrl)+'</a></p>';
   });
   return '<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" '+
     'xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">'+
@@ -2695,12 +2942,12 @@ function docxParagraphXml(text,style,opts){
   }
   return '<w:p>'+pPr+boldPrefix+docxRunXml(text,boldWhole)+'</w:p>';
 }
-function docxUrlParagraphXml(url,relId){
-  var pPr='<w:pPr><w:spacing w:before="0" w:after="120" w:line="480" w:lineRule="exact"/>'+
+function docxUrlParagraphXml(url,relId,labelText){
+  var pPr='<w:pPr><w:spacing w:before="120" w:after="120" w:line="480" w:lineRule="exact"/>'+
     '<w:wordWrap w:val="0"/></w:pPr>';
   var rPr='<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="仿宋_GB2312" w:cs="Times New Roman"/>'+
     '<w:sz w:val="24"/><w:szCs w:val="24"/>';
-  var label='<w:r><w:rPr>'+rPr+'</w:rPr><w:t xml:space="preserve">原文链接：</w:t></w:r>';
+  var label='<w:r><w:rPr>'+rPr+'</w:rPr><w:t xml:space="preserve">'+docxXmlEscape(labelText||'官方原文：')+'</w:t></w:r>';
   var link='<w:r><w:rPr>'+rPr+'<w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr>'+
     '<w:t xml:space="preserve">'+docxXmlEscape(url)+'</w:t></w:r>';
   return '<w:p>'+pPr+label+'<w:hyperlink r:id="'+docxXmlEscape(relId)+'" w:history="1">'+link+'</w:hyperlink></w:p>';
@@ -2758,16 +3005,12 @@ function buildDocxDocumentXml(list,title,opts){
       keepNext:true,
       spacing:'<w:spacing w:before="240" w:after="120" w:line="560" w:lineRule="exact"/>'
     });
-    var metaParts=[];
-    if(a.date) metaParts.push(a.date);
-    if(a.source) metaParts.push(a.source);
+    var metaParts=caseMetaLines(a);
     if(metaParts.length) xml+=docxParagraphXml(metaParts.join('　'),'Meta',{
       keepNext:true,
+      jc:'center',
       spacing:'<w:spacing w:before="0" w:after="120" w:line="480" w:lineRule="exact"/>'
     });
-    if(a.url){
-      xml+=docxUrlParagraphXml(a.url,urlRid(a.url));
-    }
     (a.paragraphs||[]).forEach(function(raw,pi){
       var p=caseParagraphText(a,pi,String(raw||'').trim(),'text');
       if(!p) return;
@@ -2779,6 +3022,10 @@ function buildDocxDocumentXml(list,title,opts){
         indent:{firstLineChars:200,firstLine:640}
       });
     });
+    var docxUrl=caseExportUrl(a);
+    if(docxUrl){
+      xml+=docxUrlParagraphXml(docxUrl,urlRid(docxUrl),'官方原文：');
+    }
   });
   xml+='<w:sectPr>'+
     '<w:footerReference w:type="default" r:id="rId2"/>'+
@@ -2806,11 +3053,11 @@ function buildDocxStylesXml(){
     '<w:pPr><w:keepNext/><w:jc w:val="center"/><w:spacing w:before="0" w:after="360" w:line="600" w:lineRule="exact"/></w:pPr>'+
     '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="方正小标宋简体" w:cs="Times New Roman"/><w:sz w:val="44"/><w:szCs w:val="44"/></w:rPr></w:style>'+
     '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/>'+
-    '<w:pPr><w:keepNext/><w:keepLines/><w:widowControl w:val="1"/><w:outlineLvl w:val="0"/>'+
+    '<w:pPr><w:keepNext/><w:keepLines/><w:widowControl w:val="1"/><w:outlineLvl w:val="0"/><w:jc w:val="center"/>'+
     '<w:spacing w:before="240" w:after="120" w:line="560" w:lineRule="exact"/></w:pPr>'+
     '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="黑体" w:cs="Times New Roman"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>'+
     '<w:style w:type="paragraph" w:styleId="Meta"><w:name w:val="Meta"/><w:basedOn w:val="Normal"/>'+
-    '<w:pPr><w:keepNext/><w:spacing w:before="0" w:after="120" w:line="480" w:lineRule="exact"/></w:pPr>'+
+    '<w:pPr><w:keepNext/><w:jc w:val="center"/><w:spacing w:before="0" w:after="120" w:line="480" w:lineRule="exact"/></w:pPr>'+
     '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="'+bodyFont+'" w:cs="Times New Roman"/><w:color w:val="000000"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style>'+
     '</w:styles>';
 }
@@ -3154,7 +3401,7 @@ async function exportPDF(list,title,ok,fail,token){
       var a=list[idx];
       if(idx>0) nextPage();
       var titleText=a.label+'　'+a.title;
-      var metaText=a.source+(a.date?'　'+a.date:'');
+      var metaText=caseMetaLines(a).join('　');
       var titleLines=wrapBody(titleText,15,false,true).length;
       var metaLines=metaText?wrapBody(metaText,10.5,false,false).length:0;
       if(y+(titleLines+metaLines)*lh+lh>BOTTOM+0.15) nextPage();
@@ -3163,11 +3410,6 @@ async function exportPDF(list,title,ok,fail,token){
       if(metaText){
         putLine(metaText,10.5,'center',false);
         y+=lh*0.4; used+=0.4;
-      }
-      if(a.url){
-        putLine('原文链接：',9,'left',false);
-        putLine(a.url,9,'left',false,a.url);
-        y+=lh*0.25;
       }
       var paragraphs=a.paragraphs||[];
       paragraphs.forEach(function(raw,pi){
@@ -3183,6 +3425,11 @@ async function exportPDF(list,title,ok,fail,token){
           putLine(p,14,'left',true);
         }else putBody(p,14);
       });
+      var pdfUrl=caseExportUrl(a);
+      if(pdfUrl){
+        y+=lh*0.2;
+        putLine('官方原文：'+pdfUrl,9,'left',false,pdfUrl);
+      }
       if(idx%1===0) await yieldToUi();
     }
     if(token&&token.cancelled) throw new Error('EXPORT_CANCELLED');
@@ -3803,13 +4050,20 @@ function nativeHttp(){
   if(C&&C.Plugins){ return pick(C.Plugins.CapacitorHttp)||pick(C.Plugins.Http); }
   return pick(window.CapacitorHttp);
 }
-function httpGet(url){
+function httpGet(url,timeoutMs){
   var H=nativeHttp();
-  if(H) return Promise.resolve(H.get({url:url,headers:{},timeout:15000})).then(function(r){
+  if(H) return Promise.resolve(H.get({url:url,headers:{},timeout:timeoutMs||15000})).then(function(r){
     return typeof r.data==='string'?r.data:JSON.stringify(r.data||{});
   });
-  return fetch(url,{cache:'no-store'}).then(function(r){
+  var ctl=('AbortController' in window)?new AbortController():null;
+  var timer=timeoutMs&&ctl?setTimeout(function(){ ctl.abort(); },timeoutMs):null;
+  return fetch(url,{cache:'no-store',signal:ctl?ctl.signal:undefined}).then(function(r){
+    if(timer) clearTimeout(timer);
     if(!r.ok) throw new Error('HTTP '+r.status); return r.text();
+  }).catch(function(err){
+    if(timer) clearTimeout(timer);
+    if(err&&err.name==='AbortError') throw new Error('请求超时');
+    throw err;
   });
 }
 function parseCases(t){
@@ -3852,11 +4106,7 @@ function applySync(parsed,from){
     S.state.last_sync=nowStr(); LS.set(SYNC_TIME_KEY,S.state.last_sync);
     clog('直连官网同步：新增 '+r.added+' 篇、更新 '+r.updated+' 篇，累计 '+S.articles.length+' 篇（'+from+'）');
     renderFilters(); renderList(); renderPager(); renderDownloads();
-    if(r.added>0){
-      $('updateTip').classList.remove('hidden');
-      $('tipTitle').textContent='官网已更新至 '+S.articles.length+' 篇';
-      $('tipDesc').textContent='新增 '+r.added+' 篇 · 来源 '+from;
-    }
+    addDataUpdateNotification(r,from);
   }else{
     S.state.last_sync=nowStr(); LS.set(SYNC_TIME_KEY,S.state.last_sync);
     clog('直连官网比对完成：已是最新 '+S.articles.length+' 篇（'+from+'）');
@@ -3935,12 +4185,34 @@ var APP_VERSION_URLS=[
   'https://raw.githubusercontent.com/pingan-sudong/guiding-cases-mobile/master/app-version.json',
   'app-version.json'
 ];
-var apkUpdate={info:null,downloadResult:null,checking:false,downloading:false,installing:false};
+var apkUpdate={info:null,downloadResult:null,checking:false,downloading:false,installing:false,state:'idle',lastPill:null};
 function apkPill(){ return $('apkPill'); }
+function apkNotifId(info){
+  return 'apk-'+String((info&&(info.versionCode||info.versionName))||'unknown');
+}
+function apkSeenKey(code){ return APK_SEEN_PREFIX+String(code||''); }
+function markApkSeen(info){
+  var data=info||apkUpdate.info||{};
+  var code=data.versionCode||data.versionName;
+  if(code) LS.set(apkSeenKey(code),'1');
+}
+function syncApkNotification(title,meta){
+  var info=apkUpdate.info;
+  if(!info || (!info.versionCode && !info.versionName)) return;
+  addNotification({
+    id:apkNotifId(info),type:'update',title:title||('发现新版本 '+(info.versionName||'')),
+    body:meta||'',time:info.date||nowStr(),
+    versionCode:info.versionCode||'',versionName:info.versionName||'',
+    action:{tab:'update',kind:'apk'},actionLabel:'查看更新'
+  });
+}
 function setApkPill(title,meta,action,options){
   options=options||{};
   var box=apkPill(); if(!box) return;
+  apkUpdate.state=options.state||'available';
+  apkUpdate.lastPill={title:title,meta:meta,action:action,options:options};
   box.classList.add('show');
+  $('apkMask').classList.add('show');
   box.classList.toggle('has-progress',!!options.progress);
   $('apkTitle').textContent=title||'';
   $('apkMeta').textContent=meta||'';
@@ -3954,9 +4226,33 @@ function setApkPill(title,meta,action,options){
   bar.style.width=(Math.max(0,Math.min(100,Number(options.percent)||0)))+'%';
   bar.classList.toggle('indeterminate',!!options.indeterminate);
   $('apkClose').style.display=options.closable===false?'none':'';
+  syncApkNotification(title,meta);
 }
 function hideApkPill(){
   var box=apkPill(); if(box) box.classList.remove('show');
+  var mask=$('apkMask'); if(mask) mask.classList.remove('show');
+}
+function dismissApkCenter(){
+  if(apkUpdate.downloading||apkUpdate.installing) return;
+  var info=apkUpdate.info;
+  if(info){
+    markApkSeen();
+    markNotificationRead(apkNotifId(info));
+  }
+  hideApkPill();
+}
+function showApkCenter(){
+  if(apkUpdate.lastPill){
+    var p=apkUpdate.lastPill;
+    setApkPill(p.title,p.meta,p.action,p.options);
+    return;
+  }
+  var info=apkUpdate.info;
+  if(!info){ checkAppUpdate(false,{force:true}); return; }
+  var meta='v'+(info.versionName||info.versionCode||'');
+  if(info.date) meta+=' · '+info.date;
+  if(info.changelog) meta+=' · '+String(info.changelog).slice(0,54);
+  setApkPill('发现新版本 '+(info.versionName||''),meta,'立即更新',{state:'available',closable:true});
 }
 function apkTargetOf(res){
   if(!res || typeof res!=='object') return '';
@@ -4013,7 +4309,7 @@ function compareRemoteAppVersion(a,b){
 function fetchAppVersionInfo(){
   var stamp=Date.now();
   var requests=APP_VERSION_URLS.map(function(url){
-    return httpGet(url+(url.indexOf('?')>=0?'&':'?')+'_t='+stamp)
+    return httpGet(url+(url.indexOf('?')>=0?'&':'?')+'_t='+stamp,10000)
       .then(function(text){
         var info=JSON.parse(text);
         if(!info || (!info.versionCode && !info.versionName)) return null;
@@ -4047,8 +4343,10 @@ function startApkDownload(){
   apkUpdate.downloadResult=null;
   apkUpdate.downloadedAt=0;
   apkUpdate.installing=false;
+  markApkSeen();
+  markNotificationRead(apkNotifId(info));
   var fileName=apkFileName(info);
-  setApkPill('正在下载新版本','准备中…','下载中',{progress:true,percent:0,disabled:true,closable:false});
+  setApkPill('正在下载新版本','准备中…','下载中',{state:'downloading',progress:true,percent:0,disabled:true,closable:false});
   function onProgress(ev){
     var pct=ev && ev.percent;
     if(pct===null || pct===undefined || pct<0){
@@ -4139,7 +4437,8 @@ function installDownloadedApk(){
       }
     });
 }
-function checkAppUpdate(silent){
+function checkAppUpdate(silent,options){
+  options=options||{};
   if(apkUpdate.checking) return Promise.resolve();
   apkUpdate.checking=true;
   var btn=$('uVer');
@@ -4151,7 +4450,21 @@ function checkAppUpdate(silent){
       var meta='v'+latestName;
       if(info.date) meta+=' · '+info.date;
       if(info.changelog) meta+=' · '+String(info.changelog).slice(0,42);
-      setApkPill('发现新版本 '+latestName,meta,'立即更新',{progress:false,closable:true});
+      var code=String(info.versionCode||info.versionName||'');
+      var seen=code&&LS.get(apkSeenKey(code))==='1';
+      var activeDownload=apkUpdate.downloading||apkUpdate.installing||hasInstallableApk();
+      var shouldOpen=!silent||options.force||!seen||activeDownload;
+      addNotification({
+        id:apkNotifId(info),type:'update',title:'发现新版本 '+latestName,
+        body:meta,time:info.date||nowStr(),
+        versionCode:info.versionCode||'',versionName:info.versionName||latestName,
+        action:{tab:'update',kind:'apk'},actionLabel:'查看更新'
+      });
+      if(shouldOpen){
+        setApkPill('发现新版本 '+latestName,meta,'立即更新',{state:'available',progress:false,closable:true});
+      }else{
+        hideApkPill();
+      }
       clog('发现应用新版本：'+latestName+' ('+(info.versionCode||'?')+')');
     }else{
       // 已确认没有新版本时，不保留“发现新版本”的旧提示；
@@ -4159,7 +4472,7 @@ function checkAppUpdate(silent){
       if(!apkUpdate.downloading && !apkUpdate.installing && !hasInstallableApk()){
         hideApkPill();
       }
-      if(!silent){
+      if(!silent||options.force){
         toast('当前已是最新版本',appVersionLabel()+' · 案例数据 '+S.articles.length+' 篇','✓');
       }
     }
@@ -4170,7 +4483,7 @@ function checkAppUpdate(silent){
     if(btn){ btn.disabled=false; btn.textContent='检查版本'; }
   });
 }
-function checkAppVersion(){ return checkAppUpdate(false); }
+function checkAppVersion(){ return checkAppUpdate(false,{force:true}); }
 
 /* ---------- 导航与事件 ---------- */
 function switchTab(tab){
@@ -4268,7 +4581,11 @@ function bind(){
       toast('阅读模式：'+({light:'日间',eye:'护眼',night:'夜间'}[S.theme]),'已切换，打开案例阅读时生效','✓');
     };
   });
-  $('btnUpdate').onclick=function(){ switchTab('update'); };
+  $('btnUpdate').onclick=openNotificationCenter;
+  $('notifX').onclick=closeNotificationCenter;
+  $('notifAllRead').onclick=function(){ markAllNotificationsRead(); renderNotifications(); toast('已全部标记为已读','铃铛角标已清除','✓'); };
+  $('notifMask').addEventListener('click',function(e){ if(e.target===$('notifMask')) closeNotificationCenter(); });
+  $('apkMask').addEventListener('click',dismissApkCenter);
   $('uContent').onclick=function(){ checkDataUpdate(false); };
   $('uVer').onclick=checkAppVersion;
   $('apkAction').onclick=function(){
@@ -4279,12 +4596,7 @@ function bind(){
       startApkDownload();
     }
   };
-  $('apkClose').onclick=function(){
-    if(apkUpdate.downloading || apkUpdate.installing) return;
-    hideApkPill();
-  };
-  $('tipGo').onclick=function(){ switchTab('update'); };
-  $('tipX').onclick=function(){ $('updateTip').classList.add('hidden'); };
+  $('apkClose').onclick=dismissApkCenter;
   $('search').oninput=function(){ $('searchClr').classList.toggle('show',!!this.value); S.page=1; renderList(); renderPager(); };
   $('searchClr').onclick=function(){ $('search').value=''; this.classList.remove('show'); S.page=1; renderList(); renderPager(); };
   $('selPageBtn').onclick=function(){
@@ -4420,9 +4732,7 @@ if(S.articles.length>=500){
   setTimeout(function(){
     checkDataUpdate(true,function(ok,r){
       if(ok&&r&&r.added>0){
-        $('updateTip').classList.remove('hidden');
-        $('tipTitle').textContent='官网已更新至 '+S.articles.length+' 篇';
-        $('tipDesc').textContent='新增 '+r.added+' 篇 · 已自动同步';
+        addDataUpdateNotification(r,'自动同步');
       }
     });
   },600);
@@ -4456,9 +4766,7 @@ function scheduleDailyChecks(){
       clog('定时检查（'+(m===8*60?'08:00':'14:00')+'）：轻量比对官网版本');
       checkDataUpdate(true,function(ok,r){
         if(ok&&r&&r.added>0){
-          $('updateTip').classList.remove('hidden');
-          $('tipTitle').textContent='官网已更新至 '+S.articles.length+' 篇';
-          $('tipDesc').textContent='新增 '+r.added+' 篇 · 已自动同步';
+          addDataUpdateNotification(r,'定时同步');
         }
       });
     }
