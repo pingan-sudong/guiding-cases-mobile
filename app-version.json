@@ -1,13 +1,13 @@
 {
-  "versionCode": 33,
+  "versionCode": 34,
   "versionName": "1.64",
   "date": "2026-12-28",
-  "changelog": "修复安卓导出 PDF、Word 时段间距过紧以及页尾最后一行被裁切的问题；空引号中的商标、图形图片按原文顺序替换为商标图样占位，避免引号内空白。七项元信息按第一行四项、第二行三项对齐；Markdown 保留商标图片链接。",
-  "apkName": "guiding-cases-v1.64-code33.apk",
+  "changelog": "修复“全篇下载”“最高人民检察院全册下载”和“新增11条导出文件”因中文文件名被编码后找不到内置 PDF 的问题；分篇 Word 导出不受影响。",
+  "apkName": "guiding-cases-v1.64-code34.apk",
   "size": 40774499,
-  "sha256": "88985c3e461812652129f707682971202ade8e6501c7a99b5b0b1bf74101960f",
-  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code33/guiding-cases-v1.64-code33.apk",
-  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code33/guiding-cases-v1.64-code33.apk",
-  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code33/guiding-cases-v1.64-code33.apk",
+  "sha256": "deecf2cea1f97d370c835fe60ea1865a7f20cfdc0d7ce9a93faa69306824e530",
+  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code34/guiding-cases-v1.64-code34.apk",
+  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code34/guiding-cases-v1.64-code34.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code34/guiding-cases-v1.64-code34.apk",
   "force": false
 }
