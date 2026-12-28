@@ -1,13 +1,13 @@
 {
-  "versionCode": 38,
-  "versionName": "1.64",
+  "versionCode": 60,
+  "versionName": "2.10",
   "date": "2026-12-28",
-  "changelog": "合并固定版本的PDF/Word/MD导出入口；静态快照增加多源读取和“编号：标题”解析；保留发布机关、日期、来源网址和黑色页眉；不再自动生成新增案例导出通知。",
-  "apkName": "guiding-cases-v1.64-code38.apk",
-  "size": 40786787,
-  "sha256": "a99a657a495967174700f3c037c00d1dcb17decb5ddee73c813c840dd252649f",
-  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code38/guiding-cases-v1.64-code38.apk",
-  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code38/guiding-cases-v1.64-code38.apk",
-  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v1.64-code38/guiding-cases-v1.64-code38.apk",
+  "changelog": "案例库 551 篇全部内置；整册 PDF/Word/MD 公文排版成品随包，点击即取、无需联网；修复大文件导出卡死。",
+  "apkName": "guiding-cases-v2.10-code60.apk",
+  "size": 19097715,
+  "sha256": "f053df486628ab2c4dcfcb2ad855ea16152c51aecd78daf974a30db12328bf95",
+  "url": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.10-code60/guiding-cases-v2.10-code60.apk",
+  "fallbackUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.10-code60/guiding-cases-v2.10-code60.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.10-code60/guiding-cases-v2.10-code60.apk",
   "force": false
 }
