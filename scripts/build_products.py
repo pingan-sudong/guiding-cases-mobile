@@ -423,7 +423,9 @@ def build_docx(court, jcy, full, images, org_name, path, updated):
         para('%s（%d 篇）' % (t, len(arr)), size=16, font='黑体', indent=False,
              before=10, keep_next=True)
         for x in arr:
-            para('%s　%s' % (x['label'], x['title']), size=12, indent=False, spacing=22)
+            p_toc = para('%s　%s' % (x['label'], x['title']), size=12, indent=False, spacing=22)
+            p_toc.paragraph_format.left_indent = Cm(2.9)
+            p_toc.paragraph_format.first_line_indent = Cm(-2.9)
     doc.add_page_break()
 
     # 正文
@@ -469,6 +471,7 @@ def build_docx(court, jcy, full, images, org_name, path, updated):
                 tail = text[last:]
                 if tail:
                     add_run(p_, tail)
+            if x.get('src'):
                 para('官方原文：%s' % x['src'], size=10.5, indent=False, spacing=16)
     doc.save(path)
     return os.path.getsize(path)
@@ -524,7 +527,35 @@ def main():
             t = time.time()
             size = build_pdf(court, jcy, full, images, name, desc, os.path.join(args.out, name + '.pdf'), updated)
             print('  pdf  %6.2f MB  %.1fs' % (size / 1048576, time.time() - t))
+    write_manifest(args.out, meta, updated)
     print('\n完成，输出目录：%s' % args.out)
+
+
+def write_manifest(out, meta, updated):
+    """exports/manifest.json：成品清单（篇数 + 字节数 + 指纹），供前端与校验用。"""
+    import hashlib
+    court, jcy = iter_cases(meta, None)
+    files = {}
+    for key, (name, _desc, _only) in TARGETS.items():
+        files[key] = {}
+        for fmt in ('pdf', 'docx', 'md'):
+            fp = os.path.join(out, name + '.' + fmt)
+            if not os.path.exists(fp):
+                continue
+            h = hashlib.sha1()
+            with open(fp, 'rb') as f:
+                for chunk in iter(lambda: f.read(1 << 20), b''):
+                    h.update(chunk)
+            files[key][fmt] = [name + '.' + fmt, os.path.getsize(fp), h.hexdigest()[:16]]
+    man = {'build': updated.replace('-', '') + 'p', 'date': updated,
+           'total': len(meta), 'court': len(court), 'jcy': len(jcy),
+           'counts': {'all': len(court) + len(jcy), '最高法': len(court), '最高检': len(jcy)},
+           'layout': {'标准': 'GB/T 9704-2012 版式：A4，上37/下35/左28/右26mm，正文三号仿宋等效(Song) 固定行距28pt，标题二号小标宋等效',
+                      '商标图样': '〔商标图样N〕按原段落顺序原位内嵌，缺图保留占位文字'},
+           'files': files}
+    fp = os.path.join(out, 'manifest.json')
+    json.dump(man, open(fp, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
+    print('  manifest.json 已更新')
 
 
 if __name__ == '__main__':
