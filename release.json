@@ -1,0 +1,13 @@
+{
+  "current": "v20261229-01",
+  "previous": "",
+  "released_at": "2026-12-29 11:50:18",
+  "base_url": "https://pingan-sudong.github.io/guiding-cases-mobile",
+  "preview_url": "https://pingan-sudong.github.io/guiding-cases-mobile/releases/v20261229-01/",
+  "cases": 557,
+  "placeholders": 44,
+  "bare_quotes": 0,
+  "embedded_images": 38,
+  "files": 25,
+  "note": "init: 固化当前线上稳定版为回滚基线"
+}
