@@ -5712,7 +5712,6 @@ function scheduleDailyChecks(){
   },60000);
 }
 scheduleDailyChecks();
-})();
 
 /* ---------- 网页版版本自检与更新提示（不影响安卓原生壳） ----------
  * 作用：站点切换到新版本后，仍在旧页面的用户能在 60 秒内看到非打断式提示，
@@ -5754,4 +5753,5 @@ scheduleDailyChecks();
     setInterval(poll,60000);
     setTimeout(poll,1200);
   }catch(e){}
+})();
 })();
