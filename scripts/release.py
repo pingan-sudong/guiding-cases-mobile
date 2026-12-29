@@ -262,7 +262,7 @@ def parse_cases_data(text):
     return None
 
 
-def check_local(snap: Path):
+def check_local(snap: Path, strict_cache=True):
     errs, info = [], {}
     for f in REQUIRED:
         if not (snap / f).is_file():
@@ -291,18 +291,19 @@ def check_local(snap: Path):
             errs.append('HTML 引用资源缺失: ' + u)
     info['html_refs'] = len(paths)
 
-    # 缓存与版本策略：HTML 不长期强缓存 + 静态资源必须带版本号
-    if 'Cache-Control' not in html:
-        errs.append('index.html 缺少 Cache-Control meta（HTML 不应长期强缓存）')
-    for u in sorted(refs):
-        base = u.split('?')[0]
-        if base.endswith('.js') and '?v=' not in u:
-            errs.append('静态资源未带版本号（应加 ?v=<版本>）: ' + u)
-    if 'window.__STAMP__' not in html:
-        errs.append('index.html 缺少 window.__STAMP__（动态资源无法带版本号）')
-    app_js = (snap / 'app.js').read_text(encoding='utf-8')
-    if "STAMP" not in app_js:
-        errs.append('app.js 未使用 STAMP 版本戳（动态加载资源会命中旧缓存）')
+    # 缓存与版本策略：仅对「新版本发布」强制；回滚到历史版本时按其自身时代标准校验
+    if strict_cache:
+        if 'Cache-Control' not in html:
+            errs.append('index.html 缺少 Cache-Control meta（HTML 不应长期强缓存）')
+        for u in sorted(refs):
+            base = u.split('?')[0]
+            if base.endswith('.js') and '?v=' not in u:
+                errs.append('静态资源未带版本号（应加 ?v=<版本>）: ' + u)
+        if 'window.__STAMP__' not in html:
+            errs.append('index.html 缺少 window.__STAMP__（动态资源无法带版本号）')
+        app_js = (snap / 'app.js').read_text(encoding='utf-8')
+        if "STAMP" not in app_js:
+            errs.append('app.js 未使用 STAMP 版本戳（动态加载资源会命中旧缓存）')
 
     # 数据内容与图样
     txt = (snap / 'data.js').read_text(encoding='utf-8')
@@ -662,7 +663,7 @@ def do_rollback(a):
     snap = pages / 'releases' / to
     if not snap.is_dir():
         die('找不到版本快照: %s' % snap)
-    res = check_local(snap)
+    res = check_local(snap, strict_cache=False)
     if not res['ok']:
         die('目标快照完整性检查失败:\n  ' + '\n  '.join(res['errors']))
     prev = cur['current'] if cur else ''
