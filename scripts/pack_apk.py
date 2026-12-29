@@ -9,12 +9,14 @@ AndroidManifest.xml 一并 STORED 更稳妥。
 用法：
   python3 pack_apk.py --tree ../_appbuild3/tree \
       --out 成品/指导性案例库-v2.13-code63.apk \
-      --keystore ../_sign/my.keystore --alias guidecases --storepass 123456
+      --keystore /workspace/指导性案例库/signing/my.keystore --alias guidecases \
+      --storepass "$KEYSTORE_PASS"      # 口令从环境变量传，不要写进命令行历史
 
 依赖：build-tools 里的 zipalign / apksigner，以及 JRE。
 build-tools 下载：https://dl.google.com/android/repository/build-tools_r33.0.2-linux.zip
 """
-import argparse, hashlib, os, subprocess, sys, zipfile, shutil, tempfile
+import argparse
+import os, hashlib, subprocess, sys, zipfile, shutil, tempfile
 
 STORE_ALWAYS = {'resources.arsc', 'AndroidManifest.xml'}
 
@@ -60,7 +62,7 @@ def main():
     ap.add_argument('--out', required=True)
     ap.add_argument('--keystore', required=True)
     ap.add_argument('--alias', default='guidecases')
-    ap.add_argument('--storepass', default='123456')
+    ap.add_argument('--storepass', default=os.environ.get('KEYSTORE_PASS', ''))
     ap.add_argument('--keypass', default='')
     ap.add_argument('--buildtools', default='/tmp/bt33/android-13')
     ap.add_argument('--min-sdk', default='21')
