@@ -10,5 +10,5 @@
   "fallbackUrl": "https://gh-proxy.com/https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.13-code63/guiding-cases-v2.13-code63.apk",
   "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.13-code63/guiding-cases-v2.13-code63.apk",
   "mirrorNote": "主源 Gitee（国内直连），备用 gh-proxy.com 镜像与 GitHub 原始地址",
-  "force": false
+  "force": true
 }
