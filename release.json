@@ -1,14 +1,14 @@
 {
-  "current": "v20261229-03",
-  "previous": "v20261229-01",
-  "released_at": "2026-12-29 12:08:06",
+  "current": "v20261229-04",
+  "previous": "v20261229-03",
+  "released_at": "2026-12-29 19:24:32",
   "base_url": "https://pingan-sudong.github.io/guiding-cases-mobile",
-  "preview_url": "https://pingan-sudong.github.io/guiding-cases-mobile/releases/v20261229-03/",
+  "preview_url": "https://pingan-sudong.github.io/guiding-cases-mobile/releases/v20261229-04/",
   "cases": 557,
   "placeholders": 44,
   "bare_quotes": 0,
   "embedded_images": 38,
   "build": "20261228p",
-  "files": 26,
-  "note": "rollback: 从 v20261229-01 回滚至 v20261229-03"
+  "files": 25,
+  "note": ""
 }

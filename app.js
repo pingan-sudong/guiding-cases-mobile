@@ -1,4 +1,4 @@
-/* 指导性案例库 · 试验 App 前端（按法答网 UI 重构）
+/* 两高指导案例库网页端前端（按法答网 UI 重构）
  * 案例通道动态：前端直连官网公开数据源，启动时拉取最新批次并合并本地缓存；
  * 老案例带缓存秒开，最新案例始终从官网拉取。默认按最新案例往前排列。
  */
@@ -5455,7 +5455,7 @@ function buildLogText(){
   var appBuild=isAndroidNative()
     ? ((window.GC_APP_BUILD_NAME||APP_BUILD_NAME||appVersionLabel())+' / code '+(window.GC_APP_BUILD_CODE||APP_BUILD_CODE||'?'))
     : ('网页版 · 数据 '+(META.build||META.last_sync||'—'));
-  return '# 指导性案例库 · 试验 App 诊断日志\n\n生成时间：'+new Date().toLocaleString('zh-CN')+'\n'+
+  return '# 两高指导案例库 · 网页端诊断日志\n\n生成时间：'+new Date().toLocaleString('zh-CN')+'\n'+
     '应用版本：'+appBuild+'\n'+
     '更新方式：前端直连官网 / 公开数据源（无后端中转）\n'+
     '内置官网源：'+S.sources.length+' 个，已清洗案例：'+S.articles.length+' 篇\n'+

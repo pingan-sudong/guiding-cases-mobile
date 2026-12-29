@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#8b1a1a">
 <script>window.__STAMP__='v20261229-03';</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%238b1a1a'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle' fill='white' font-family='serif'%3E%E6%B3%95%3C/text%3E%3C/svg%3E">
-<title>指导性案例库 · 试验 App</title>
+<title>两高指导案例库</title>
 <style>
 :root{
   --red-50:#FBF3F3; --red-100:#F7E6E6; --red-200:#EBCACA; --red-300:#DDA6A6;
@@ -168,6 +168,40 @@ mark{background:#FFF0A8;color:inherit;border-radius:2px;padding:0 1px}
 @media (max-width:380px){
   .read-toolbar .tb-tx{display:none}
   .read-toolbar .tb-ic{margin:0}
+}
+
+/* 移动端窄屏、长屏与横屏适配 */
+html{-webkit-text-size-adjust:100%;}
+.app{min-height:100vh;min-height:100dvh;}
+.reader.night,.reader.eye{min-height:100vh;min-height:100dvh;}
+.reader .r-body{overflow-wrap:anywhere;}
+@media (max-width:520px){
+  .filter-strip{flex-wrap:wrap;overflow:visible;white-space:normal;row-gap:8px;padding-bottom:8px;}
+  .filter-strip .chip{flex:0 1 auto;white-space:nowrap;}
+  .brand p{line-height:1.55;}
+  .reader .r-head{padding-left:14px;padding-right:14px;margin-bottom:12px;}
+  .reader .r-body{padding-left:14px;padding-right:14px;}
+  .read-toolbar{gap:5px;padding-left:12px;padding-right:12px;}
+  .read-bottom{padding-left:12px;padding-right:12px;}
+  .read-actions{gap:6px;}
+  .read-actions .sbtn{padding-left:4px;padding-right:4px;}
+}
+@media (max-width:360px){
+  .qa-body{padding-left:12px;padding-right:6px;}
+  .pick{flex-basis:46px;}
+  .reader .r-title{font-size:18px;}
+  .read-toolbar{gap:4px;padding-left:9px;padding-right:9px;}
+  .read-toolbar button{padding:6px 7px;font-size:11px;}
+  .read-bottom{padding-left:9px;padding-right:9px;}
+  .read-actions{gap:5px;}
+  .read-actions .sbtn{font-size:11.5px;}
+}
+@media (max-height:620px) and (orientation:landscape){
+  .reader .r-head{padding-top:8px;padding-bottom:8px;margin-bottom:8px;}
+  .reader .r-title{font-size:17px;line-height:1.4;}
+  .reader .r-meta{margin-top:7px;}
+  .read-toolbar{padding-top:6px;padding-bottom:6px;}
+  .read-bottom{padding-top:6px;padding-bottom:6px;}
 }
 .rd-hl{background:#FFE27A;color:inherit;border-radius:3px;padding:0 1px;box-shadow:0 0 0 1px rgba(184,145,47,.22);cursor:pointer}
 .reader.night .rd-hl{background:#7A5C16;color:#FFF4C2;box-shadow:0 0 0 1px rgba(255,226,122,.22)}
