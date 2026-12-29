@@ -5,10 +5,6 @@
 (function(){
 'use strict';
 var $ = function(id){ return document.getElementById(id); };
-/* 资源版本戳：与 index.html 的 window.__STAMP__ 一致。
-   发布时由 scripts/release.py 统一刷新，确保新版 HTML 不会加载旧缓存的 JS/数据/图样。
-   带版本号的资源可被浏览器长期缓存，改版即改名，不会出现新旧文件混用。 */
-var STAMP = window.__STAMP__ || 'dev';
 document.addEventListener('click',function(e){
   var target=e.target;
   var btn=target&&target.closest?target.closest('[data-tab]'):null;
@@ -513,7 +509,7 @@ var DEFAULT_SOURCES = [{"name":"最高法 · 第50批指导性案例","url":"htt
 var BUILTIN = window.CASES_DATA || window.CASES_INDEX || [];
 /* 兜底：索引文件缺失或加载失败时（CDN 未同步、被拦截），退回同步加载全文，避免列表空白 */
 if(!BUILTIN.length && location.protocol!=='file:'){
-  try{ document.write('<script src="data.js?v='+STAMP+'"><\/script>'); }catch(e){}
+  try{ document.write('<script src="data.js?v=20261230idx4"><\/script>'); }catch(e){}
   BUILTIN = window.CASES_DATA || [];
 }
 var APP_BUILD_NAME = String(
@@ -602,7 +598,7 @@ if(!isValidCaseCache(cachedCases)){
       tries++;
       setTimeout(function(){
         var sc=document.createElement('script');
-        sc.src='data-index.js?v='+STAMP+'&r='+Date.now();
+        sc.src='data-index.js?r='+Date.now();
         sc.onload=function(){
           if(window.CASES_INDEX&&window.CASES_INDEX.length){
             BUILTIN=window.CASES_INDEX;
@@ -3935,7 +3931,7 @@ function loadPdfLib(onStage){
     }
     if(window.jspdf&&window.jspdf.jsPDF){ res(); return; }
     stage('加载 PDF 组件…');
-    fetchTO('vendor/jspdf.umd.min.js?v='+STAMP,30000).then(function(code){ runCode(code,res); }).catch(rej);
+    fetchTO('vendor/jspdf.umd.min.js',30000).then(function(code){ runCode(code,res); }).catch(rej);
   });
   _pdfPromise=promise;
   promise.catch(function(){ if(_pdfPromise===promise) _pdfPromise=null; });
@@ -5712,46 +5708,4 @@ function scheduleDailyChecks(){
   },60000);
 }
 scheduleDailyChecks();
-
-/* ---------- 网页版版本自检与更新提示（不影响安卓原生壳） ----------
- * 作用：站点切换到新版本后，仍在旧页面的用户能在 60 秒内看到非打断式提示，
- *      提示用户自行刷新；不强制刷新，避免正在阅读的内容丢失。
- * 安卓原生壳走 App 自己的更新流程，此处不介入。 */
-(function(){
-  try{
-    if(typeof isAndroidNative==='function' && isAndroidNative()) return;
-  }catch(e){}
-  var bar=$('updBar'), tx=$('updTx'), btn=$('updRefresh'), x=$('updX');
-  var state={current:''};
-  function showBar(j){
-    if(!bar) return;
-    if(tx) tx.textContent='网站已更新（版本 '+(j.current||'新')+'），点击刷新查看最新版本';
-    bar.classList.add('show');
-  }
-  function renderVer(j){
-    var tag=$('verTag'), code=$('verTagCode'), cases=$('verCases'), dver=$('verData');
-    try{
-      if(tag) tag.textContent=j.current||'—';
-      if(code) code.textContent=j.current||'—';
-      if(cases) cases.textContent=(j.cases!=null?j.cases:'—')+' 篇';
-      if(dver) dver.textContent=j.build||'—';
-    }catch(e){}
-  }
-  function poll(){
-    try{
-      fetch('release.json?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
-        if(!j||!j.current) return;
-        if(!state.current){ state.current=j.current; renderVer(j); return; }
-        if(j.current!==state.current) showBar(j);
-      }).catch(function(){});
-    }catch(e){}
-  }
-  try{
-    if(btn) btn.onclick=function(){ location.reload(); };
-    if(x) x.onclick=function(){ if(bar) bar.classList.remove('show'); };
-    document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible') poll(); });
-    setInterval(poll,60000);
-    setTimeout(poll,1200);
-  }catch(e){}
-})();
 })();

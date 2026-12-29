@@ -2,12 +2,8 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<meta http-equiv="Pragma" content="no-cache">
-<meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#8b1a1a">
-<script>window.__STAMP__='v20261229-03';</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%238b1a1a'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle' fill='white' font-family='serif'%3E%E6%B3%95%3C/text%3E%3C/svg%3E">
 <title>指导性案例库 · 试验 App</title>
 <style>
@@ -801,25 +797,9 @@ html[data-theme="night"] .notif-ic{background:#4a2830;color:#ffc6cc}
 html[data-theme="night"] .notif-ic.data{background:#243354;color:#b9d0ff}
 html[data-theme="night"] .notif-ic.export{background:#20382b;color:#a8e7bf}
 html[data-theme="night"] .notif-ic.system{background:#3d3021;color:#f1cf9d}
-/* 版本更新提示条：非打断式，不自动刷新，用户正在阅读的内容不丢失 */
-.updbar{position:fixed;left:50%;bottom:calc(18px + var(--safe-b));transform:translate(-50%,140%);z-index:90;width:min(560px,calc(100vw - 24px));display:flex;align-items:center;gap:10px;padding:11px 13px;background:rgba(255,255,255,.97);backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-lg);transition:transform .35s cubic-bezier(.2,.9,.2,1)}
-.updbar.show{transform:translate(-50%,0)}
-.updbar .ub-tx{flex:1;min-width:0;font-size:12.5px;color:var(--ink);line-height:1.45}
-.updbar .ub-btn{border:none;background:var(--red-600);color:#fff;font-size:12.5px;font-weight:600;padding:7px 13px;border-radius:10px;cursor:pointer;flex:0 0 auto}
-.updbar .ub-btn:active{opacity:.86}
-.updbar .ub-x{border:none;background:transparent;color:var(--ink-3);font-size:17px;cursor:pointer;flex:0 0 auto;padding:0 2px}
-html[data-theme="night"] .updbar{background:rgba(38,32,32,.97);border-color:var(--line)}
-.ver-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;font-size:12.5px;color:var(--ink-2)}
-.ver-row b{color:var(--ink);font-weight:600}
-.ver-row .ver-tag{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:var(--red-600);background:var(--red-50);border:1px solid var(--red-100);padding:3px 8px;border-radius:8px}
 </style>
 </head>
 <body>
-<div class="updbar" id="updBar">
-  <span class="ub-tx" id="updTx">网站已更新，点击刷新查看最新版本</span>
-  <button class="ub-btn" id="updRefresh" type="button">刷新</button>
-  <button class="ub-x" id="updX" type="button" aria-label="关闭提示">×</button>
-</div>
 <div class="app">
   <div class="apk-mask" id="apkMask"></div>
   <div id="apkPill" role="dialog" aria-modal="true" aria-labelledby="apkTitle" aria-live="polite">
@@ -1023,18 +1003,6 @@ html[data-theme="night"] .updbar{background:rgba(38,32,32,.97);border-color:var(
     </div>
   </div>
   <div class="card-sec" style="margin:12px">
-    <div class="sec-h">当前版本</div>
-    <div class="ver-row">
-      <span>网页版本 <b id="verTag">读取中…</b></span>
-      <span class="ver-tag" id="verTagCode">—</span>
-    </div>
-    <div class="ver-row">
-      <span>数据版本 <b id="verData">—</b></span>
-      <span>案例 <b id="verCases">—</b></span>
-    </div>
-  </div>
-
-  <div class="card-sec" style="margin:12px">
     <div class="sec-h">运行日志</div>
     <div class="log-box" id="logBox"></div>
   </div>
@@ -1082,16 +1050,16 @@ html[data-theme="night"] .updbar{background:rgba(38,32,32,.97);border-color:var(
 
   if(isFile){
     /* APP 内置：全文就在包内，同步加载，行为与旧版一致 */
-    if(need) document.write('<script src="data.js?v=v20261229-03"><\/script>');
+    if(need) document.write('<script src="data.js?v=v20261229-01"><\/script>');
     return;
   }
 
   /* 网页版：索引先到先渲染 */
-  document.write('<script src="data-index.js?v=v20261229-03"><\/script>');
+  document.write('<script src="data-index.js?v=v20261229-01"><\/script>');
   window.__GC_NEED_FULL__=need;
   if(!need) return;
   var full=document.createElement('script');
-  full.src='data.js?v=v20261229-03';
+  full.src='data.js?v=v20261229-01';
   full.async=true;
   full.onload=function(){
     window.__GC_FULL_READY__=true;
@@ -1101,7 +1069,7 @@ html[data-theme="night"] .updbar{background:rgba(38,32,32,.97);border-color:var(
   (document.head||document.documentElement).appendChild(full);
 })();
 </script>
-<script src="case-images.js?v=v20261229-03"></script>
-<script src="app.js?v=v20261229-03"></script>
+<script src="case-images.js?v=v20261229-01"></script>
+<script src="app.js?v=v20261229-01"></script>
 </body>
 </html>
