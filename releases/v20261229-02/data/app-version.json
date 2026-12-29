@@ -1,0 +1,14 @@
+{
+  "versionCode": 63,
+  "versionName": "2.13",
+  "date": "2026-12-29",
+  "changelog": "新增最高人民法院第51批指导性案例（286—291号，维护金融安全专题），案例总数 557 篇；内置整册 PDF/Word/Markdown 同步更新。",
+  "apkName": "guiding-cases-v2.13-code63.apk",
+  "size": 19327091,
+  "sha256": "1ef70fd14576ba732b1068c89d68d26fcaadc998ac04af2e5fb67a85152fa219",
+  "url": "https://gitee.com/sudong22/guiding-cases/releases/download/v2.13-code63/guiding-cases-v2.13-code63.apk",
+  "fallbackUrl": "https://gh-proxy.com/https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.13-code63/guiding-cases-v2.13-code63.apk",
+  "githubUrl": "https://github.com/pingan-sudong/guiding-cases-mobile/releases/download/v2.13-code63/guiding-cases-v2.13-code63.apk",
+  "mirrorNote": "主源 Gitee（国内直连），备用 gh-proxy.com 镜像与 GitHub 原始地址",
+  "force": true
+}
