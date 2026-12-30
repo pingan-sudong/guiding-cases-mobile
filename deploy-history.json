@@ -101,5 +101,20 @@
     "files": 25,
     "note": "",
     "action": "publish"
+  },
+  {
+    "current": "v20261230-02",
+    "previous": "v20261230-01",
+    "released_at": "2026-12-30 15:06:09",
+    "base_url": "https://pingan-sudong.github.io/guiding-cases-mobile",
+    "preview_url": "https://pingan-sudong.github.io/guiding-cases-mobile/releases/v20261230-02/",
+    "cases": 557,
+    "placeholders": 44,
+    "bare_quotes": 0,
+    "embedded_images": 38,
+    "build": "20261228p",
+    "files": 26,
+    "note": "",
+    "action": "publish"
   }
 ]

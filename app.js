@@ -5799,6 +5799,18 @@ scheduleDailyChecks();
   }catch(e){}
   var bar=$('updBar'), tx=$('updTx'), btn=$('updRefresh'), x=$('updX');
   var state={current:''};
+  var DISMISS_KEY='gc_web_update_dismissed_v1';
+  function dismissedVersion(){
+    try{ return localStorage.getItem(DISMISS_KEY) || ''; }catch(e){ return ''; }
+  }
+  function dismissBar(ver){
+    try{ if(ver) localStorage.setItem(DISMISS_KEY, ver); }catch(e){}
+    if(bar) bar.classList.remove('show');
+  }
+  function loadedVersionIsOld(j){
+    var loaded=(window.__STAMP__||'').trim();
+    return !!loaded && !!j.current && loaded!==j.current;
+  }
   function showBar(j){
     if(!bar) return;
     if(tx) tx.textContent='网站已更新（版本 '+(j.current||'新')+'），点击刷新查看最新版本';
@@ -5817,14 +5829,28 @@ scheduleDailyChecks();
     try{
       fetch('release.json?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
         if(!j||!j.current) return;
-        if(!state.current){ state.current=j.current; renderVer(j); return; }
-        if(j.current!==state.current) showBar(j);
+        var versionChanged=!!state.current && j.current!==state.current;
+        var oldLoadedPage=loadedVersionIsOld(j);
+        state.current=j.current;
+        renderVer(j);
+        /* 同一版本被用户点 × 关闭后，刷新或定时轮询都不再打扰；
+           只有发布了新版本，或当前页面确实是旧缓存时才再次提示。 */
+        if(dismissedVersion()===j.current) return;
+        if(versionChanged || oldLoadedPage) showBar(j);
       }).catch(function(){});
     }catch(e){}
   }
   try{
-    if(btn) btn.onclick=function(){ location.reload(); };
-    if(x) x.onclick=function(){ if(bar) bar.classList.remove('show'); };
+    if(btn) btn.onclick=function(){
+      /* 普通 reload 在部分 iPhone 浏览器/缓存策略下可能仍取旧 HTML；
+         带时间戳跳转，确保文档本身绕开缓存，资源仍由版本号控制。 */
+      try{
+        var u=new URL(location.href);
+        u.searchParams.set('_gc_refresh', String(Date.now()));
+        location.replace(u.toString());
+      }catch(e){ location.reload(); }
+    };
+    if(x) x.onclick=function(){ dismissBar(state.current); };
     document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible') poll(); });
     setInterval(poll,60000);
     setTimeout(poll,1200);
