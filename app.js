@@ -974,18 +974,23 @@ function renderSelbar(){
 function caseById(id){ return S.articles.filter(function(a){return a.id===id;})[0]||null; }
 /* ---------- 全文数据按需补载：网页首屏只取索引，正文文件异步补齐 ---------- */
 var FULL_READY = !!(window.CASES_DATA && window.CASES_DATA.length);
+var FULL_ERROR = false;
 var FULL_WAITERS = [];
 function hasBody(a){ return !!(a && a.paragraphs && a.paragraphs.length); }
+function fullDataFailed(){ return !FULL_READY && (FULL_ERROR || window.__GC_FULL_ERROR__); }
 function needsFullData(){
   if(FULL_READY) return false;
-  if(window.__GC_FULL_ERROR__) return false;
-  return !!window.__GC_NEED_FULL__;
+  if(fullDataFailed()) return false;
+  return !!window.__GC_NEED_FULL__ || !!(window.CASES_INDEX && window.CASES_INDEX.length);
 }
 function applyFullData(){
   if(!window.CASES_DATA || !window.CASES_DATA.length) return;
   FULL_READY = true;
+  FULL_ERROR = false;
+  window.__GC_FULL_ERROR__=false;
+  window.__GC_FULL_READY__=true;
   var cur=S.articles;
-  if(!cur||!cur.length||!hasBody(cur[0])){
+  if(!cur||!cur.length||!hasBody(cur[0])||!cur.every(hasBody)){
     S.articles=window.CASES_DATA;
     try{ recalcCauses(); }catch(e){}
     try{ renderFilters(); }catch(e){}
@@ -996,8 +1001,33 @@ function applyFullData(){
   waiters.forEach(function(fn){ try{ fn(); }catch(e){} });
 }
 window.__gcOnFullData=applyFullData;
-function ensureFullData(){
+function loadFullDataScript(){
+  var old=document.querySelector('script[data-full-data]');
+  if(old && old.parentNode) old.parentNode.removeChild(old);
+  window.__GC_FULL_ERROR__=false;
+  FULL_ERROR=false;
+  var s=document.createElement('script');
+  s.src='data.js?v='+(typeof STAMP==='string'?STAMP:'v20261229-03')+'&r='+Date.now();
+  s.async=true;
+  s.dataset.fullData='1';
+  s.onload=function(){
+    window.__GC_FULL_READY__=true;
+    if(window.__gcOnFullData) window.__gcOnFullData();
+  };
+  s.onerror=function(){
+    FULL_ERROR=true;
+    window.__GC_FULL_ERROR__=true;
+  };
+  (document.head||document.documentElement).appendChild(s);
+}
+function ensureFullData(force){
   if(FULL_READY) return Promise.resolve();
+  if(force){
+    ensureFullData.p=null;
+    FULL_ERROR=false;
+    window.__GC_FULL_ERROR__=false;
+    loadFullDataScript();
+  }
   if(ensureFullData.p) return ensureFullData.p;
   ensureFullData.p=new Promise(function(resolve,reject){
     var t0=Date.now();
@@ -1005,8 +1035,8 @@ function ensureFullData(){
       if(window.CASES_DATA&&window.CASES_DATA.length){
         clearInterval(iv); applyFullData(); resolve(); return;
       }
-      if(window.__GC_FULL_ERROR__){ clearInterval(iv); reject(new Error('全文数据加载失败')); return; }
-      if(Date.now()-t0>40000){ clearInterval(iv); reject(new Error('全文数据加载超时')); }
+      if(fullDataFailed()){ clearInterval(iv); reject(new Error('全文数据加载失败')); return; }
+      if(Date.now()-t0>45000){ clearInterval(iv); reject(new Error('全文数据加载超时')); }
     },120);
   });
   return ensureFullData.p;
@@ -1148,10 +1178,44 @@ function bindCaseImages(container){
     });
   });
 }
+function readerBodyStateHtml(a){
+  if(FULL_READY && !hasBody(a)){
+    var link=a.url?'<a class="rs-link" href="'+esc(a.url)+'" target="_blank" rel="noopener">在最高法/最高检官网查看原文</a>':'';
+    return '<div class="reader-state"><div class="rs-title">这篇案例的正文暂不可用</div>'+
+      '<p class="rs-sub">索引和正文数据可能来自不同版本，或该篇原文未被完整收录。</p>'+link+'</div>';
+  }
+  if(fullDataFailed()){
+    return '<div class="reader-state error"><div class="rs-title">正文加载失败</div>'+
+      '<p class="rs-sub">全文数据脚本可能被网络或浏览器拦截。可重试加载；若仍失败，请稍后再打开或检查网络。</p>'+
+      '<button class="rs-btn" id="rdRetryBody" type="button">重新加载正文</button></div>';
+  }
+  return '<div class="reader-state"><div class="rs-spinner" aria-hidden="true"></div>'+
+    '<div class="rs-title">正在加载正文…</div>'+
+    '<p class="rs-sub">首次打开需要下载全文数据，网络较慢时请稍候。</p></div>';
+}
+function bindReaderBodyRetry(){
+  var btn=$('rdRetryBody');
+  if(!btn) return;
+  btn.onclick=function(){
+    if(!S.cur) return;
+    var id=S.cur.id;
+    renderReaderBody();
+    ensureFullData(true).then(function(){
+      if(S.cur&&S.cur.id===id) openReader(id);
+    }).catch(function(){
+      if(S.cur&&S.cur.id===id) renderReaderBody();
+    });
+  };
+}
 function renderReaderBody(){
   if(!S.cur) return;
   $('rdBody').classList.remove('markdown-body');
   var a=S.cur, byPi={};
+  if(!hasBody(a)){
+    $('rdBody').innerHTML=readerBodyStateHtml(a);
+    bindReaderBodyRetry();
+    return;
+  }
   S.notes.forEach(function(n){
     if(n.caseId!==a.id||!n.quote||n.quote.indexOf('\n')>=0) return;
     var pi=(typeof n.pi==='number'&&a.paragraphs[n.pi]&&a.paragraphs[n.pi].indexOf(n.quote)>=0)?n.pi:-1;
@@ -1282,13 +1346,6 @@ function restoreReaderProgress(){
 function openReader(id){
   var a=caseById(id);
   if(!a){ toast('加载失败','未找到该篇案例','!'); return; }
-  if(!hasBody(a)&&needsFullData()){
-    toast('正在加载正文','首次阅读需要获取全文数据，请稍候','…');
-    ensureFullData().then(function(){ openReader(id); }).catch(function(err){
-      toast('正文加载失败',(err&&err.message)||'请检查网络后重试','!');
-    });
-    return;
-  }
   S.cur=a;
   filePreview={name:'',text:'',blob:null,markdown:false};
   setFilePreviewActions(false);
@@ -1304,6 +1361,25 @@ function openReader(id){
   $('reader').classList.add('show');
   document.body.classList.add('reader-open');
   restoreReaderProgress();
+
+  if(!hasBody(a)&&!FULL_READY){
+    /* 即使旧缓存把“索引-only”数据误标为完整，也在这里强制补载；
+       阅读页先显示加载/失败状态，不再留下无提示空白。 */
+    var shouldForce=fullDataFailed()||!window.__GC_NEED_FULL__||!ensureFullData.p;
+    ensureFullData(shouldForce).then(function(){
+      var fresh=caseById(id);
+      if(fresh){
+        S.cur=fresh;
+        $('rdTitle').textContent=fresh.label+'　'+fresh.title;
+        renderReaderBody();
+        updateReaderActionState();
+      }else{
+        renderReaderBody();
+      }
+    }).catch(function(){
+      if(S.cur&&S.cur.id===id) renderReaderBody();
+    });
+  }
 }
 function applyTheme(){
   var r=$('reader');

@@ -7,7 +7,7 @@
 <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#8b1a1a">
-<script>window.__STAMP__='v20261229-03';</script>
+<script>window.__STAMP__='v20261230-01';</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%238b1a1a'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle' fill='white' font-family='serif'%3E%E6%B3%95%3C/text%3E%3C/svg%3E">
 <title>两高指导案例库</title>
 <style>
@@ -843,6 +843,27 @@ html[data-theme="night"] .notif-ic.system{background:#3d3021;color:#f1cf9d}
 .updbar .ub-btn:active{opacity:.86}
 .updbar .ub-x{border:none;background:transparent;color:var(--ink-3);font-size:17px;cursor:pointer;flex:0 0 auto;padding:0 2px}
 html[data-theme="night"] .updbar{background:rgba(38,32,32,.97);border-color:var(--line)}
+/* iPhone 全面屏：提示条必须位于底部导航/阅读操作栏上方，不能压在手势条区域 */
+@media (max-width:767px){
+  .updbar{bottom:calc(68px + var(--safe-b));width:calc(100vw - 20px);padding:10px 11px;gap:8px}
+  body.reader-open .updbar{bottom:calc(80px + var(--safe-b))}
+}
+@media (max-width:380px){
+  .updbar{gap:6px;padding:9px 10px}
+  .updbar .ub-tx{font-size:11.5px}
+  .updbar .ub-btn{padding:6px 10px}
+}
+@media (min-width:768px){
+  .updbar{bottom:96px}
+  body.reader-open .updbar{bottom:28px}
+}
+.reader-state{padding:42px 22px 56px;text-align:center;color:var(--ink-2);font-size:13.5px;line-height:1.7}
+.reader-state .rs-spinner{width:30px;height:30px;margin:0 auto 14px;border:3px solid var(--red-100);border-top-color:var(--red-600);border-radius:50%;animation:rsSpin .8s linear infinite}
+.reader-state .rs-title{font-weight:700;color:var(--ink);font-size:15px;margin-bottom:5px}
+.reader-state .rs-sub{font-size:12px;color:var(--ink-3);margin:4px auto 16px;max-width:320px}
+.reader-state .rs-btn{border:0;background:var(--red-600);color:#fff;font-weight:600;font-size:13px;padding:9px 18px;border-radius:11px;cursor:pointer}
+.reader-state .rs-link{display:inline-block;margin-top:12px;color:var(--red-600);font-size:12.5px;text-decoration:none}
+@keyframes rsSpin{to{transform:rotate(360deg)}}
 .ver-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;font-size:12.5px;color:var(--ink-2)}
 .ver-row b{color:var(--ink);font-weight:600}
 .ver-row .ver-tag{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:var(--red-600);background:var(--red-50);border:1px solid var(--red-100);padding:3px 8px;border-radius:8px}
@@ -1101,41 +1122,51 @@ html[data-theme="night"] .updbar{background:rgba(38,32,32,.97);border-color:var(
    data.js       — 全文正文（约 1.38MB gzip），浏览器端异步补，APP 端仍随包同步加载
    已有有效缓存的用户不重复下载。 */
 (function(){
+  function hasFullParagraphs(list){
+    return Array.isArray(list)&&list.length>0&&list.every(function(a){
+      return a&&typeof a==='object'&&Array.isArray(a.paragraphs)&&a.paragraphs.length>0;
+    });
+  }
   var isFile=location.protocol==='file:';
   var need=true;
   try{
     var raw=localStorage.getItem('gc_cases_sync_v1');
     if(raw){
       var cached=JSON.parse(raw);
-      need=!(Array.isArray(cached)&&cached.length>0&&cached.some(function(a){
+      var validList=Array.isArray(cached)&&cached.length>0&&cached.some(function(a){
         return a&&typeof a==='object'&&(a.id||a.title)&&(a.title||a.label);
-      }));
-      if(need) localStorage.removeItem('gc_cases_sync_v1');
+      });
+      /* 列表缓存可以保留，但只要缓存里缺正文段落，就必须补载 data.js。
+         旧逻辑只检查标题，索引缓存会被误判为“全文已缓存”，导致阅读页空白。 */
+      need=!hasFullParagraphs(cached);
+      if(!validList) localStorage.removeItem('gc_cases_sync_v1');
     }
   }catch(e){ need=true; }
 
   if(isFile){
     /* APP 内置：全文就在包内，同步加载，行为与旧版一致 */
-    if(need) document.write('<script src="data.js?v=v20261229-03"><\/script>');
+    if(need) document.write('<script src="data.js?v=v20261230-01"><\/script>');
     return;
   }
 
   /* 网页版：索引先到先渲染 */
-  document.write('<script src="data-index.js?v=v20261229-03"><\/script>');
+  document.write('<script src="data-index.js?v=v20261230-01"><\/script>');
   window.__GC_NEED_FULL__=need;
   if(!need) return;
   var full=document.createElement('script');
-  full.src='data.js?v=v20261229-03';
+  full.src='data.js?v=v20261230-01';
   full.async=true;
+  full.dataset.fullData='1';
   full.onload=function(){
     window.__GC_FULL_READY__=true;
+    window.__GC_FULL_ERROR__=false;
     if(window.__gcOnFullData) window.__gcOnFullData();
   };
   full.onerror=function(){ window.__GC_FULL_ERROR__=true; };
   (document.head||document.documentElement).appendChild(full);
 })();
 </script>
-<script src="case-images.js?v=v20261229-03"></script>
-<script src="app.js?v=v20261229-03"></script>
+<script src="case-images.js?v=v20261230-01"></script>
+<script src="app.js?v=v20261230-01"></script>
 </body>
 </html>
