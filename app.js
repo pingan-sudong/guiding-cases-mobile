@@ -576,11 +576,29 @@ var STATIC_FULL = {
 var CACHE_KEY='gc_cases_sync_v1', SYNC_TIME_KEY='gc_sync_time_v1', BUILD_KEY='gc_data_build_v1';
 var LOG_KEY='gc_client_log_v1', EXPORT_SOURCE_KEY='gc_export_source_v1', DL_KEY='gc_dl_history_v1';
 var NOTIF_KEY='gc_notifications_v1', APK_SEEN_PREFIX='gc_apk_seen_v1_';
-var cachedCases=LS.get(CACHE_KEY,null);
-if(!isValidCaseCache(cachedCases)){
-  LS.remove(CACHE_KEY);
-  cachedCases=null;
-}
+/* 网页版本地缓存迁移：旧版会把 4.8MB 全文塞进 localStorage，
+   每次启动 JSON.parse 数 MB，手机直接卡两三秒，还会挤占 5MB 配额。
+   页面本身用带版本号的 data.js 走浏览器 HTTP 缓存，网页端不需要这份缓存；
+   只有当用户手动“检查更新”拿到比页面更新的数据时才保留（build 不同时保留）。 */
+var cachedCases=null;
+(function(){
+  var raw=null;
+  try{ raw=localStorage.getItem(CACHE_KEY); }catch(e){ raw=null; }
+  if(!raw) return;
+  if(raw.length>1200000&&!isAndroidNative()){
+    var cachedBuild=LS.get(BUILD_KEY,null);
+    if(!cachedBuild||cachedBuild===META.build){
+      LS.remove(CACHE_KEY); LS.remove(BUILD_KEY);
+      return;
+    }
+  }
+  var parsed=LS.get(CACHE_KEY,null);
+  if(!isValidCaseCache(parsed)){
+    LS.remove(CACHE_KEY);
+    return;
+  }
+  cachedCases=parsed;
+})();
 /* 索引脚本偶发加载失败（CDN 503/限流）时自动重试，避免白屏且无提示 */
 (function(){
   try{
@@ -637,8 +655,12 @@ var S = {
   notifications:LS.get(NOTIF_KEY,[])||[]
 };
 document.documentElement.setAttribute('data-theme', S.theme);
-if(!cachedCases&&S.articles.length>=500){
-  LS.set(CACHE_KEY,S.articles);
+/* 网页端不再把全文写进 localStorage：4.8MB JSON 会挤爆 5MB 配额，
+   写入时卡住主线程 1~3 秒；全文由带版本号的 data.js 走浏览器 HTTP 缓存。
+   安卓壳内仍是 file:// 随包数据，保留旧行为。 */
+function cacheFullData(list){
+  if(!isAndroidNative()) return false;
+  return LS.set(CACHE_KEY,list);
 }
 function esc(s){ return (s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function escapeRegExp(s){ return String(s||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); }
@@ -5113,7 +5135,7 @@ function applySync(parsed,from){
   var changed=r.added>0||r.updated>0;
   if(changed){
     S.articles=r.arr; recalcCauses();
-    LS.set(CACHE_KEY,S.articles);
+    cacheFullData(S.articles);
     S.state.last_sync=nowStr(); LS.set(SYNC_TIME_KEY,S.state.last_sync);
     clog('直连官网同步：新增 '+r.added+' 篇、更新 '+r.updated+' 篇，累计 '+S.articles.length+' 篇（'+from+'）');
     renderFilters(); renderList(); renderPager(); renderDownloads();
@@ -5135,7 +5157,7 @@ function checkDataUpdate(silent,onDone){
     if((!S.articles||!S.articles.length)&&BUILTIN.length){
       S.articles=BUILTIN.slice();
       recalcCauses();
-      LS.set(CACHE_KEY,S.articles);
+      cacheFullData(S.articles);
       clog('网络同步未取得数据，已回退到内置 '+S.articles.length+' 篇');
     }
     refresh();
@@ -5740,17 +5762,24 @@ try {
   clog('安卓导出桥：'+(GCFile.isNative?'已注入（Word/MD/打开接口待调用）':'未注入，将使用网页下载降级'));
 } catch (e) {}
 if(S.articles.length>=500){
-  /* 已有本地缓存或随包数据：立即渲染，后台只做轻量版本比对（一致则零下载） */
+  /* 已有随包数据：立即渲染。
+     网页版启动时不再比对/下载 data.js（4.98MB）：页面数据随版本号更新，
+     浏览器按版本号缓存 data-index.js / data.js；要最新官网数据请到「更新」页手动检查。
+     安卓壳保留原来的后台轻量比对。 */
   refresh();
   clog('① 组件加载完成：'+(cachedCases?'本地缓存 ':'内置数据 ')+S.articles.length+' 篇立即显示（版本 '+S.state.data_build+'）');
   clog('③ 已按最新到最旧排序显示');
-  setTimeout(function(){
-    checkDataUpdate(true,function(ok,r){
-      if(ok&&r&&r.added>0){
-        addDataUpdateNotification(r,'自动同步');
-      }
-    });
-  },600);
+  if(isAndroidNative()){
+    setTimeout(function(){
+      checkDataUpdate(true,function(ok,r){
+        if(ok&&r&&r.added>0){
+          addDataUpdateNotification(r,'自动同步');
+        }
+      });
+    },600);
+  }else{
+    clog('网页版：跳过启动时的全量数据比对，省去约 5MB 下载');
+  }
 }else{
   clog('① 系统组件加载完成，本地无缓存，开始从官网拉取指导性案例');
   showBootLoading('正在加载系统组件…');
@@ -5768,10 +5797,12 @@ if(S.articles.length>=500){
   },180);
 }
 setTimeout(function(){ checkAppUpdate(true); },2200);
-/* 自动检查调度：每天 08:00 / 14:00 各检查一次（官网不是天天发案例，无需频繁轮询）；
-   启动时也会做一次轻量版本比对，一致则零下载。 */
+/* 自动检查调度：每天 08:00 / 14:00 各检查一次（官网不是天天发案例，无需频繁轮询）。
+   2026-12-30 改为仅在安卓壳内运行：网页版的 data.js 有 4.98MB，
+   比对版本号不一致时全量下载会把首屏拖慢，网页端改由「更新」页手动检查。 */
 var CHECK_SLOTS=[8*60,14*60], _lastSlot='';
 function scheduleDailyChecks(){
+  if(!isAndroidNative()) return;
   setInterval(function(){
     if(!S.state.auto_check||S.busy) return;
     var now=new Date(), m=now.getHours()*60+now.getMinutes();
@@ -5798,14 +5829,21 @@ scheduleDailyChecks();
     if(typeof isAndroidNative==='function' && isAndroidNative()) return;
   }catch(e){}
   var bar=$('updBar'), tx=$('updTx'), btn=$('updRefresh'), x=$('updX');
-  var state={current:''};
+  var state={current:'',dismissed:''}, hideTimer=null;
   var DISMISS_KEY='gc_web_update_dismissed_v1';
   function dismissedVersion(){
+    if(state.dismissed) return state.dismissed;
     try{ return localStorage.getItem(DISMISS_KEY) || ''; }catch(e){ return ''; }
   }
-  function dismissBar(ver){
-    try{ if(ver) localStorage.setItem(DISMISS_KEY, ver); }catch(e){}
-    if(bar) bar.classList.remove('show');
+  /* 兜底用行内 display 控制显隐：即使样式表没加载、或被旧 HTML 缓存覆盖，
+     条子也不会常驻在页面底部。 */
+  function hideBar(ver){
+    if(hideTimer){ clearTimeout(hideTimer); hideTimer=null; }
+    if(bar){
+      bar.classList.remove('show');
+      bar.style.display='none';
+    }
+    if(ver){ state.dismissed=ver; try{ localStorage.setItem(DISMISS_KEY, ver); }catch(e){} }
   }
   function loadedVersionIsOld(j){
     var loaded=(window.__STAMP__||'').trim();
@@ -5814,7 +5852,11 @@ scheduleDailyChecks();
   function showBar(j){
     if(!bar) return;
     if(tx) tx.textContent='网站已更新（版本 '+(j.current||'新')+'），点击刷新查看最新版本';
+    bar.style.display='flex';
     bar.classList.add('show');
+    /* 只是提示，不打断阅读：12 秒后自动收起，需要时仍可在「更新」页刷新 */
+    if(hideTimer) clearTimeout(hideTimer);
+    hideTimer=setTimeout(function(){ hideTimer=null; if(bar){ bar.classList.remove('show'); bar.style.display='none'; } },12000);
   }
   function renderVer(j){
     var tag=$('verTag'), code=$('verTagCode'), cases=$('verCases'), dver=$('verData');
@@ -5841,6 +5883,8 @@ scheduleDailyChecks();
     }catch(e){}
   }
   try{
+    /* 先强制收一次：防止旧文档/样式缺失时提示条常驻 */
+    if(bar){ bar.style.display='none'; bar.classList.remove('show'); }
     if(btn) btn.onclick=function(){
       /* 普通 reload 在部分 iPhone 浏览器/缓存策略下可能仍取旧 HTML；
          带时间戳跳转，确保文档本身绕开缓存，资源仍由版本号控制。 */
@@ -5850,7 +5894,7 @@ scheduleDailyChecks();
         location.replace(u.toString());
       }catch(e){ location.reload(); }
     };
-    if(x) x.onclick=function(){ dismissBar(state.current); };
+    if(x) x.onclick=function(e){ if(e&&e.preventDefault) e.preventDefault(); hideBar(state.current); };
     document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible') poll(); });
     setInterval(poll,60000);
     setTimeout(poll,1200);

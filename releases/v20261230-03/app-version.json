@@ -1,0 +1,15 @@
+{
+  "versionCode": 64,
+  "versionName": "2.14",
+  "date": "2026-12-30",
+  "changelog": "修复从旧版升级后本地案例缓存仍显示551篇的问题；启动时自动迁移到内置557篇数据，收藏、批注和阅读进度保留。",
+  "apkName": "guiding-cases-v2.14-code64.apk",
+  "size": 19327091,
+  "sha256": "a7278fefc52264d23062dd3a27131e2b83a59dbc5e91a2cb1caa4ba644bab257",
+  "url": "https://gitee.com/sudong22/guiding-cases/releases/download/v2.14-code64/guiding-cases-v2.14-code64.apk",
+  "fallbackUrl": "",
+  "githubUrl": "",
+  "releasePageUrl": "https://gitee.com/sudong22/guiding-cases/releases/tag/v2.14-code64",
+  "mirrorNote": "主源 Gitee；GitHub 仅放源码与网页端，不托管 APK。",
+  "force": false
+}
